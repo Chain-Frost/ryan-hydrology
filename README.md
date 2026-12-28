@@ -7,7 +7,7 @@ Regional flood estimates, rainfall inputs, storms and closure calculations. This
 With Python 3.11–3.15, place the five trial wheels and their third-party dependencies in a local wheelhouse. Select only the features you need. Ryan Tools selects all package-managed features.
 
 ```console
-python -m pip install --no-index --find-links ./wheelhouse "ryan-hydrology==0.0.0.dev0"
+python -m pip install --no-index --find-links ./wheelhouse "ryan-hydrology==26.12.28.1"
 ```
 
 ```python
@@ -15,7 +15,7 @@ from ryan_hydrology.functions.hydrology.event_frequency import aep_from_one_in_x
 assert aep_from_one_in_x(100) == 1.0
 ```
 
-The base dependencies are ryan-core[statistics]==0.0.0.dev0, numpy. Install `ryan-hydrology[full]` for all package-managed profiles.
+The base dependencies are ryan-core[statistics]==26.12.28.1, numpy. Install `ryan-hydrology[full]` for all package-managed profiles.
 
 | Profile | Requirements |
 |---|---|
