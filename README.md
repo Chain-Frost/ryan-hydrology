@@ -1,56 +1,50 @@
 # ryan-hydrology
 
-Regional flood estimates, rainfall inputs, storms and closure calculations. This is a local migration rehearsal derived from Chain-Frost/ryan-tools at 28ea377a. It has no supported public release.
+Regional flood estimates, rainfall inputs, storms and closure calculations. This is an isolated migration candidate for [Ryan Tools #449](https://github.com/Chain-Frost/ryan-tools/issues/449). It has no authorised public release.
 
-Import `ryan_hydrology` from Python 3.11 or later. Install the local wheel with its declared dependencies in a clean environment. Run `python -m pytest --import-mode=importlib tests` against the installed package. GDAL features require the corresponding native runtime and Python bindings. Ryan Tools owns the end-user scripts, orchestration and complete installation.
+## Use the local wheel
 
-## Included modules
+With Python 3.11–3.15, place the five trial wheels and their third-party dependencies in a local wheelhouse. Select only the features you need. Ryan Tools selects all package-managed features.
 
-- `ryan_hydrology.functions.hydrology.aatoc`
-- `ryan_hydrology.functions.hydrology.aatoc_selection`
-- `ryan_hydrology.functions.hydrology.arr1987.batch`
-- `ryan_hydrology.functions.hydrology.arr1987.catalogue`
-- `ryan_hydrology.functions.hydrology.arr1987.equations`
-- `ryan_hydrology.functions.hydrology.arr1987.rainfall`
-- `ryan_hydrology.functions.hydrology.arr1987.screening`
-- `ryan_hydrology.functions.hydrology.arr_user_climate_losses`
-- `ryan_hydrology.functions.hydrology.catchment_characterisation.comparison`
-- `ryan_hydrology.functions.hydrology.closure_adapters`
-- `ryan_hydrology.functions.hydrology.closure_intervals`
-- `ryan_hydrology.functions.hydrology.closure_review`
-- `ryan_hydrology.functions.hydrology.datapack_ifd`
-- `ryan_hydrology.functions.hydrology.ensemble_review`
-- `ryan_hydrology.functions.hydrology.event_frequency`
-- `ryan_hydrology.functions.hydrology.flavell`
-- `ryan_hydrology.functions.hydrology.kimberley_screening`
-- `ryan_hydrology.functions.hydrology.leinster_screening`
-- `ryan_hydrology.functions.hydrology.method_reference`
-- `ryan_hydrology.functions.hydrology.nested_storm_cache`
-- `ryan_hydrology.functions.hydrology.nested_storm_catchments`
-- `ryan_hydrology.functions.hydrology.nested_storm_sources`
-- `ryan_hydrology.functions.hydrology.nested_storm_tuflow`
-- `ryan_hydrology.functions.hydrology.nested_storms`
-- `ryan_hydrology.functions.hydrology.rainfall_inputs.ancillary`
-- `ryan_hydrology.functions.hydrology.rainfall_inputs.bom_grid`
-- `ryan_hydrology.functions.hydrology.rainfall_inputs.bom_point`
-- `ryan_hydrology.functions.hydrology.rainfall_inputs.climatology`
-- `ryan_hydrology.functions.hydrology.rainfall_inputs.legacy_arr87`
-- `ryan_hydrology.functions.hydrology.rainfall_inputs.qualification`
-- `ryan_hydrology.functions.hydrology.rainfall_loss_screening`
-- `ryan_hydrology.functions.hydrology.regional_comparison`
-- `ryan_hydrology.functions.hydrology.regional_flow.methods`
-- `ryan_hydrology.functions.hydrology.regional_methods`
-- `ryan_hydrology.functions.hydrology.regional_schema`
-- `ryan_hydrology.functions.hydrology.rffe`
-- `ryan_hydrology.functions.hydrology.road_profile`
-- `ryan_hydrology.functions.hydrology.roadway_closure`
-- `ryan_hydrology.functions.hydrology.spatial_ifd`
-- `ryan_hydrology.functions.hydrology.spatial_ifd_catchments`
-- `ryan_hydrology.functions.hydrology.spatial_ifd_rasters`
-- `ryan_hydrology.functions.hydrology.storm_robustness`
-- `ryan_hydrology.functions.hydrology.units`
-- `ryan_hydrology.functions.hydrology.wheatbelt_screening`
+```console
+python -m pip install --no-index --find-links ./wheelhouse "ryan-hydrology==0.0.0.dev0"
+```
 
-## Reproducing the trial
+```python
+from ryan_hydrology.functions.hydrology.event_frequency import aep_from_one_in_x
+assert aep_from_one_in_x(100) == 1.0
+```
 
-Use the accepted PyTUFLOW build from Ryan Tools at revision 14b4bc08fe016c1f5af28be49954008a56d23e64 for integration tests that exercise the batch validation API. Some tests require the shared Ryan Tools test data at commit b7fca6986abb870564452c6ed8f886461e2e8a10 under tests/test_data. Keep that data outside distributions. Native ASC_to_ASC and Windows-only checks remain separate.
+The base dependencies are ryan-core[statistics]==0.0.0.dev0, numpy. Install `ryan-hydrology[full]` for all package-managed profiles.
+
+| Profile | Requirements |
+|---|---|
+| `dataframe` | `pandas` |
+| `rffe` | `loguru`, `pandas`, `requests` |
+| `spatial` | `fiona`, `pyproj`, `rasterio`, `shapely>=2` |
+| `datapack` | `ryan-hydrology[spatial]`, `h5py>=3.14,<3.16; sys_platform == 'win32' and python_version < '3.15'`, `h5py; sys_platform != 'win32' or python_version >= '3.15'` |
+| `rainfall` | `pyrorb` |
+| `full` | `ryan-hydrology[dataframe,rffe,spatial,datapack,rainfall]` |
+
+Preserve method applicability, AEP conventions, rainfall provenance and table references. Datasets stay in Hydrology Datapack. Do not redistribute unreviewed workbook data.
+
+### Approved PyTUFLOW integration
+
+The distribution name and version alone do not identify the approved provider.
+For ARR or TUFLOW integrations use the wheel selected by Ryan Tools at
+[28ea377a](https://github.com/Chain-Frost/ryan-tools/blob/28ea377ac759845e9d0ec039b5754648ad40224e/repo-scripts/pytuflow-requirement.txt).
+Run the following from that Ryan Tools checkout in the same Python environment.
+
+```console
+python repo-scripts/vendor_pytuflow_wheel.py
+python -m pip install -r repo-scripts/pytuflow-requirement.txt
+python repo-scripts/vendor_pytuflow_wheel.py --installed
+```
+
+Upstream PR 17 merged to dev. Switch only after an installed release passes the capability, nested-storm and preflight tests.
+
+## Validation and ownership
+
+Run `python -m pytest tests` with the full installed wheel and pytest. Use the shared test-data checkout at revision `b7fca6986abb870564452c6ed8f886461e2e8a10` under `tests/test_data` for file discovery tests. Core tests also need psutil. GIS tests may require external GDAL bindings. Native tools are qualified separately. The complete installer, copied wrappers, MCP, embedded initialiser and orchestration remain with Ryan Tools.
+
+See [LICENSE](LICENSE) and [NOTICES.md](NOTICES.md) before redistribution.
