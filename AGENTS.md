@@ -1,10 +1,16 @@
 # ryan-hydrology development
 
-Preserve method applicability, AEP conventions, rainfall provenance and table references. Datasets stay in Hydrology Datapack. Do not redistribute unreviewed workbook data.
+## Package requirements
 
-- Support Python 3.11 through 3.15 with Python 3.11-compatible syntax. Use built-in generics, explicit units and typed public functions.
-- Keep imports independent of ryan_library. Shared primitives belong to ryan_core. Check the legacy import map in Ryan Tools when changing public names.
-- Test the minimum installation and built wheel in a clean environment outside the checkout. Run the focused pytest suite and the relevant Ryan Tools compatibility checks.
-- Use the checked-in Ruff configuration and strict Pyright targeting Python 3.11. Test Windows 3.11 and 3.15 first, then Linux portability.
-- Keep diagnostics, numerical precision, invalid-input behaviour and source provenance. Document changes to output schemas or ordering.
-- Preserve the reviewed history. Use squash-only pull requests after the import. No pushes, releases or publication from this trial.
+- Preserve method applicability, AEP conventions, numerical tolerances, rainfall provenance and table references.
+- Keep external datasets in Hydrology Datapack. Add synthetic or reviewed test inputs and retain source attribution.
+- Exercise ARR integrations with the approved PyTUFLOW wheel documented in the README. Qualify a replacement with the capability, nested-storm and preflight checks before changing providers.
+
+## Shared development requirements
+
+- Write Python 3.11-compatible code. Use built-in generics, explicit units and typed public functions.
+- Keep imports independent of `ryan_library`. Put shared primitives in `ryan_core` and check the Ryan Tools legacy import map when changing an API.
+- Keep diagnostics and provenance. Document changes to invalid-input behavior, output schemas or ordering.
+- Validate the built wheel in clean environments. Run `python -m pip check`, `python -I ci/smoke.py` and the relevant installed-wheel and consumer compatibility tests.
+- Use the checked-in Ruff configuration and run `pyright --project ci/pyrightconfig.json` with the CI typing dependencies. Validate runtime behavior on Windows Python 3.11 and 3.15 and on Linux as configured in CI.
+- Preserve imported history and use squash merges for subsequent pull requests. Publication requires explicit authorization.

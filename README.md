@@ -1,10 +1,15 @@
 # ryan-hydrology
 
-Regional flood estimates, rainfall inputs, storms and closure calculations. This is an isolated migration candidate for [Ryan Tools #449](https://github.com/Chain-Frost/ryan-tools/issues/449). It has no authorised public release.
+Regional flood estimation, rainfall inputs, design storms, catchment characterisation and closure calculations.
 
-## Use the local wheel
+This package is staged with the Ryan Tools migration.
+[Architecture and rollout status](https://github.com/Chain-Frost/ryan-tools/issues/449)
 
-With Python 3.11–3.15, place the five trial wheels and their third-party dependencies in a local wheelhouse. Select only the features you need. Ryan Tools selects all package-managed features.
+## Install from a local wheelhouse
+
+Use Python 3.11 through 3.15. Put the reviewed wheel and its dependencies for
+your platform and Python version in `wheelhouse`. The five Ryan specialist
+packages in this migration use version `26.12.28.1`.
 
 ```console
 python -m pip install --no-index --find-links ./wheelhouse "ryan-hydrology==26.12.28.1"
@@ -12,28 +17,33 @@ python -m pip install --no-index --find-links ./wheelhouse "ryan-hydrology==26.1
 
 ```python
 from ryan_hydrology.functions.hydrology.event_frequency import aep_from_one_in_x
+
 assert aep_from_one_in_x(100) == 1.0
 ```
 
-The base dependencies are ryan-core[statistics]==26.12.28.1, numpy. Install `ryan-hydrology[full]` for all package-managed profiles.
+## Optional features
 
-| Profile | Requirements |
-|---|---|
-| `dataframe` | `pandas` |
-| `rffe` | `loguru`, `pandas`, `requests` |
-| `spatial` | `fiona`, `pyproj`, `rasterio`, `shapely>=2` |
-| `datapack` | `ryan-hydrology[spatial]`, `h5py>=3.14,<3.16; sys_platform == 'win32' and python_version < '3.15'`, `h5py; sys_platform != 'win32' or python_version >= '3.15'` |
-| `rainfall` | `pyrorb` |
-| `full` | `ryan-hydrology[dataframe,rffe,spatial,datapack,rainfall]` |
+| Extra | Adds |
+| --- | --- |
+| `dataframe` | Pandas-backed ensemble analysis |
+| `rffe` | Regional Flood Frequency Estimation requests and tabular handling |
+| `spatial` | Spatial inputs, raster sampling and coordinate transforms |
+| `datapack` | Spatial Hydrology Datapack reads with HDF5 support |
+| `rainfall` | PyRORB BoM point rainfall inputs |
+| `full` | All package-managed extras |
 
-Preserve method applicability, AEP conventions, rainfall provenance and table references. Datasets stay in Hydrology Datapack. Do not redistribute unreviewed workbook data.
+To select an extra, use `ryan-hydrology[full]==26.12.28.1` or replace `full` with the
+extra you need. Ryan Tools installs `[full]` for the specialist packages.
 
-### Approved PyTUFLOW integration
+## Approved PyTUFLOW integration
 
-The distribution name and version alone do not identify the approved provider.
-For ARR or TUFLOW integrations use the wheel selected by Ryan Tools at
-[28ea377a](https://github.com/Chain-Frost/ryan-tools/blob/28ea377ac759845e9d0ec039b5754648ad40224e/repo-scripts/pytuflow-requirement.txt).
-Run the following from that Ryan Tools checkout in the same Python environment.
+Use the approved PyTUFLOW wheel for ARR workflows that use its API. The Ryan Tools requirement records
+the exact wheel selected for the migration.
+[Approved requirement](https://github.com/Chain-Frost/ryan-tools/blob/28ea377ac759845e9d0ec039b5754648ad40224e/repo-scripts/pytuflow-requirement.txt)
+
+Run these commands from that Ryan Tools checkout in the same Python environment
+used for this package. Check the installed provider again after resolving other
+dependencies.
 
 ```console
 python repo-scripts/vendor_pytuflow_wheel.py
@@ -41,10 +51,22 @@ python -m pip install -r repo-scripts/pytuflow-requirement.txt
 python repo-scripts/vendor_pytuflow_wheel.py --installed
 ```
 
-Upstream PR 17 merged to dev. Switch only after an installed release passes the capability, nested-storm and preflight tests.
+PyTUFLOW PR 17 merged into upstream `dev`. Qualify an upstream release with the
+capability, nested-storm and preflight checks before changing the approved wheel.
 
-## Validation and ownership
+## Validate the installed wheel
 
-Run `python -m pytest tests` with the full installed wheel and pytest. Use the shared test-data checkout at revision `b7fca6986abb870564452c6ed8f886461e2e8a10` under `tests/test_data` for file discovery tests. Core tests also need psutil. GIS tests may require external GDAL bindings. Native tools are qualified separately. The complete installer, copied wrappers, MCP, embedded initialiser and orchestration remain with Ryan Tools.
+Run these commands from the repository root in a clean environment with the base
+wheel installed.
+
+```console
+python -m pip check
+python -I ci/smoke.py
+```
+
+Install `pytest` alongside the wheel with `[full]` and provision the approved
+PyTUFLOW wheel for the ARR integration tests. Run `python -m pytest -q tests` from
+the repository root. Use the checked-in fixtures for regression tests and obtain
+external datasets from Hydrology Datapack.
 
 See [LICENSE](LICENSE) and [NOTICES.md](NOTICES.md) before redistribution.
