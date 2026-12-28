@@ -2,18 +2,15 @@
 
 Regional flood estimation, rainfall inputs, design storms, catchment characterisation and closure calculations.
 
-This package is staged with the Ryan Tools migration.
-[Architecture and rollout status](https://github.com/Chain-Frost/ryan-tools/issues/449)
+## Install from PyPI
 
-## Install from a local wheelhouse
-
-Use Python 3.11 through 3.15. Put the reviewed wheel and its dependencies for
-your platform and Python version in `wheelhouse`. The five Ryan specialist
-packages in this migration use version `26.12.28.1`.
+Use Python 3.11 or later. The CI runtime matrix covers Python 3.11, 3.13 and 3.15.
 
 ```console
-python -m pip install --no-index --find-links ./wheelhouse "ryan-hydrology==26.12.28.1"
+python -m pip install ryan-hydrology
 ```
+
+See [release 26.12.28.1 on PyPI](https://pypi.org/project/ryan-hydrology/26.12.28.1/) for release files and metadata.
 
 ```python
 from ryan_hydrology.functions.hydrology.event_frequency import aep_from_one_in_x
@@ -32,13 +29,23 @@ assert aep_from_one_in_x(100) == 1.0
 | `rainfall` | PyRORB BoM point rainfall inputs |
 | `full` | All package-managed extras |
 
-To select an extra, use `ryan-hydrology[full]==26.12.28.1` or replace `full` with the
-extra you need. Ryan Tools installs `[full]` for the specialist packages.
+For example, install all package-managed features with
+`python -m pip install "ryan-hydrology[full]"`. Choose an individual extra for a
+smaller environment. Ryan Tools installs the `full` profiles.
+
+## Windows GIS and HDF5
+
+Spatial and Datapack features use GIS dependencies. Datapack reads also require
+HDF5 support through `h5py`. For a Windows setup matching CI, run
+`python repo-scripts/ci_gis_bootstrap.py` from the pinned Ryan Tools checkout
+referenced by the [Hydrology CI workflow](.github/workflows/ryan-hydrology-ci.yml),
+using the same Python environment. The [bootstrap script](https://github.com/Chain-Frost/ryan-tools/blob/28ea377ac759845e9d0ec039b5754648ad40224e/repo-scripts/ci_gis_bootstrap.py)
+provisions compatible binary dependencies before installing the full wheel.
 
 ## Approved PyTUFLOW integration
 
-Use the approved PyTUFLOW wheel for ARR workflows that use its API. The Ryan Tools requirement records
-the exact wheel selected for the migration.
+ARR integrations that use PyTUFLOW require the approved wheel from the pinned
+Ryan Tools checkout.
 [Approved requirement](https://github.com/Chain-Frost/ryan-tools/blob/28ea377ac759845e9d0ec039b5754648ad40224e/repo-scripts/pytuflow-requirement.txt)
 
 Run these commands from that Ryan Tools checkout in the same Python environment
@@ -54,19 +61,26 @@ python repo-scripts/vendor_pytuflow_wheel.py --installed
 PyTUFLOW PR 17 merged into upstream `dev`. Qualify an upstream release with the
 capability, nested-storm and preflight checks before changing the approved wheel.
 
-## Validate the installed wheel
+## Install offline
 
-Run these commands from the repository root in a clean environment with the base
-wheel installed.
+Put the selected wheel and its Python dependencies for your platform and
+Python version in `wheelhouse`. Provision any native or separately managed
+requirements for the features you use.
 
 ```console
-python -m pip check
-python -I ci/smoke.py
+python -m pip install --no-index --find-links ./wheelhouse "ryan-hydrology==26.12.28.1"
 ```
 
-Install `pytest` alongside the wheel with `[full]` and provision the approved
-PyTUFLOW wheel for the ARR integration tests. Run `python -m pytest -q tests` from
-the repository root. Use the checked-in fixtures for regression tests and obtain
-external datasets from Hydrology Datapack.
+Add an extra inside the package requirement when needed, for example
+`ryan-hydrology[full]==26.12.28.1`.
 
+## API and development
+
+This repository owns reusable hydrology calculations. Keep external datasets in Hydrology Datapack. The [source API](src/ryan_hydrology/functions/hydrology/event_frequency.py) uses the `ryan_hydrology` namespace.
+[Ryan Tools](https://github.com/Chain-Frost/ryan-tools) owns full workflows, scripts, MCP integration and
+legacy import compatibility. See the [compatibility map](https://github.com/Chain-Frost/ryan-tools/blob/main/repo-scripts/migration/compatibility-map.tsv)
+for existing imports and their owners.
+
+See [AGENTS.md](AGENTS.md) for installed-wheel validation and the
+[CI workflow](.github/workflows/ryan-hydrology-ci.yml) for exact job setup.
 See [LICENSE](LICENSE) and [NOTICES.md](NOTICES.md) before redistribution.
