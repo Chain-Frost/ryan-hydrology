@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from ryan_library.functions.hydrology.rainfall_inputs import (
+from ryan_hydrology.functions.hydrology.rainfall_inputs import (
     Event,
     IFDContext,
     IFDRow,
@@ -234,7 +234,7 @@ def test_missing_ancillary_versions_and_duplicates() -> None:
 
 def test_arr_adapter_calls_existing_reader(monkeypatch: pytest.MonkeyPatch) -> None:
     # Test boundary only; numerical provider test is separate, against actual Ryan Tools.
-    from ryan_library.functions.hydrology.rainfall_inputs import qualification
+    from ryan_hydrology.functions.hydrology.rainfall_inputs import qualification
 
     class Table:
         durations_min = (30,)
@@ -254,7 +254,7 @@ def test_arr_adapter_calls_existing_reader(monkeypatch: pytest.MonkeyPatch) -> N
         return args
 
     def fake_import(name: str) -> SimpleNamespace:
-        assert name == "ryan_library.functions.hydrology.spatial_ifd"
+        assert name == "ryan_hydrology.functions.hydrology.spatial_ifd"
         return SimpleNamespace(Point=record_args, IFDSource=record_args, parse_ifd=parse)
 
     monkeypatch.setattr(qualification, "import_module", fake_import)

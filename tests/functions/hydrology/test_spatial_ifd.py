@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from ryan_library.functions.hydrology.spatial_ifd import (
+from ryan_hydrology.functions.hydrology.spatial_ifd import (
     GridSpec,
     IFDEvent,
     IFDSource,

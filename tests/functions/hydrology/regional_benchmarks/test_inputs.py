@@ -8,12 +8,12 @@ from pathlib import Path
 
 import pytest
 
-from ryan_library.functions.hydrology import leinster_screening as gf
-from ryan_library.functions.hydrology.arr1987.catalogue import METHODS
-from ryan_library.functions.hydrology.arr1987.rainfall import rainfall_requests
-from ryan_library.functions.hydrology.arr1987.screening import Quantity, Review, screen
-from ryan_library.functions.hydrology.rainfall_inputs import Location, Receipt
-from ryan_library.functions.hydrology.rainfall_inputs.legacy_arr87 import ARR87Curve, qualify_arr87_continuous_curves
+from ryan_hydrology.functions.hydrology import leinster_screening as gf
+from ryan_hydrology.functions.hydrology.arr1987.catalogue import METHODS
+from ryan_hydrology.functions.hydrology.arr1987.rainfall import rainfall_requests
+from ryan_hydrology.functions.hydrology.arr1987.screening import Quantity, Review, screen
+from ryan_hydrology.functions.hydrology.rainfall_inputs import Location, Receipt
+from ryan_hydrology.functions.hydrology.rainfall_inputs.legacy_arr87 import ARR87Curve, qualify_arr87_continuous_curves
 
 SITE = gf.Review(
     "S1",

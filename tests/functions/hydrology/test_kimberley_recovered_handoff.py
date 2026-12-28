@@ -15,7 +15,7 @@ from typing import cast
 
 import pytest
 
-from ryan_library.functions.hydrology.kimberley_screening import (
+from ryan_hydrology.functions.hydrology.kimberley_screening import (
     AREA,
     ARIS,
     MAXIMUM,
@@ -28,8 +28,8 @@ from ryan_library.functions.hydrology.kimberley_screening import (
     screen_events,
 )
 
-GEOMETRY_MODULE = "ryan_library.functions.hydrology.catchment_characterisation"
-RAIN_MODULE = "ryan_library.functions.hydrology.rainfall_inputs"
+GEOMETRY_MODULE = "ryan_hydrology.functions.hydrology.catchment_characterisation"
+RAIN_MODULE = "ryan_hydrology.functions.hydrology.rainfall_inputs"
 LEGACY_MODULE = f"{RAIN_MODULE}.legacy_arr87"
 AS_OF = date(2026, 12, 9)
 RECORD_FIELDS = (

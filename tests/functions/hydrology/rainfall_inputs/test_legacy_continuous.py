@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from ryan_library.functions.hydrology.rainfall_inputs import Event, Location, Receipt
-from ryan_library.functions.hydrology.rainfall_inputs.legacy_arr87 import (
+from ryan_hydrology.functions.hydrology.rainfall_inputs import Event, Location, Receipt
+from ryan_hydrology.functions.hydrology.rainfall_inputs.legacy_arr87 import (
     ARR87ContinuousEvent,
     ARR87ContinuousResult,
     ARR87Curve,

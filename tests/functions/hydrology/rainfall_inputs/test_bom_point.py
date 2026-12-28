@@ -7,14 +7,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from ryan_library.functions.hydrology.rainfall_inputs import (
+from ryan_hydrology.functions.hydrology.rainfall_inputs import (
     Event,
     IFDContext,
     Location,
     Receipt,
     bom_point,
 )
-from ryan_library.functions.hydrology.rainfall_inputs.bom_point import read_bom_point_csv
+from ryan_hydrology.functions.hydrology.rainfall_inputs.bom_point import read_bom_point_csv
 
 AS_OF = date(2026, 12, 3)
 ISSUED = date(2026, 11, 24)

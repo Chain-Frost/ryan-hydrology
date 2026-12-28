@@ -251,8 +251,8 @@ def read_mar_catchment(  # noqa: C901 - retain the benchmarked validation and ca
     _check_mar_files(raw_path, geometry_path, actual.location.geometry_sha256)
     try:
         _require_single_catchment(geometry_path, geometry_layer)
-        rasters = import_module("ryan_library.functions.hydrology.spatial_ifd_rasters")
-        catchments = import_module("ryan_library.functions.hydrology.spatial_ifd_catchments")
+        rasters = import_module("ryan_hydrology.functions.hydrology.spatial_ifd_rasters")
+        catchments = import_module("ryan_hydrology.functions.hydrology.spatial_ifd_catchments")
         np = import_module("numpy")
         rio = import_module("rasterio")
     except ImportError as exc:

@@ -4,8 +4,8 @@ from dataclasses import replace
 
 import pytest
 
-from ryan_library.functions.hydrology.closure_review import review_road_closures
-from ryan_library.functions.hydrology.roadway_closure import EventIdentity, HydraulicSeries, TrafficabilityPolicy
+from ryan_hydrology.functions.hydrology.closure_review import review_road_closures
+from ryan_hydrology.functions.hydrology.roadway_closure import EventIdentity, HydraulicSeries, TrafficabilityPolicy
 
 POLICY = TrafficabilityPolicy("depth", 0.25, "Test criterion")
 OPEN = HydraulicSeries(EventIdentity("Source 1", "R", "Base", "touch", "120m", "TP01"), (0, 2, 4), depth=(0, 0.25, 0))

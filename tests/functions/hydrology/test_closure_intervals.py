@@ -2,7 +2,7 @@
 
 import pytest
 
-from ryan_library.functions.hydrology.closure_intervals import (
+from ryan_hydrology.functions.hydrology.closure_intervals import (
     calculate_closure_intervals,
     calculate_state_intervals,
     sampled_exceedance_hours,

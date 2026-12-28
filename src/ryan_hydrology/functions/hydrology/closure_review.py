@@ -4,7 +4,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from math import isfinite
 
-from ..project_criteria import Assessment, Criterion, Observation, assess_project
+from ryan_core.functions.project_criteria import Assessment, Criterion, Observation, assess_project
+
 from .closure_intervals import IntervalMethod
 from .roadway_closure import ClosureAssessment, HydraulicSeries, TrafficabilityPolicy, assess_trafficability
 
@@ -91,7 +92,7 @@ def review_road_closures(
 
     Examples
     --------
-    >>> from ryan_library.functions.hydrology.roadway_closure import EventIdentity
+    >>> from ryan_hydrology.functions.hydrology.roadway_closure import EventIdentity
     >>> road = HydraulicSeries(EventIdentity("Test", "R", aep="A"), (0, 1), depth=(0, 0.2))
     >>> review = review_road_closures([road], TrafficabilityPolicy("depth", 0.2, "Test rule"),
     ...     location="R", aep_percent={"A": 10, "B": 5}, max_gap_hours=1)

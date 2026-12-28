@@ -9,8 +9,8 @@ import numpy as np
 import pytest
 from shapely.geometry import MultiPolygon, Polygon, box, mapping
 
-from ryan_library.functions.hydrology.spatial_ifd import GridSpec, IFDSource, SpatialIFDGrid
-from ryan_library.functions.hydrology.spatial_ifd_catchments import catchment_weights, read_catchment_polygon
+from ryan_hydrology.functions.hydrology.spatial_ifd import GridSpec, IFDSource, SpatialIFDGrid
+from ryan_hydrology.functions.hydrology.spatial_ifd_catchments import catchment_weights, read_catchment_polygon
 
 GRID = GridSpec(Decimal(-23), Decimal(119), 2, 2, crs="EPSG:4326")
 

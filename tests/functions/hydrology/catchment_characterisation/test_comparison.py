@@ -4,7 +4,7 @@ import math
 
 import pytest
 
-from ryan_library.functions.hydrology.catchment_characterisation.comparison import (
+from ryan_hydrology.functions.hydrology.catchment_characterisation.comparison import (
     compare_areas,
     exceeds_review_limits,
 )

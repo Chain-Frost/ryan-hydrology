@@ -8,14 +8,14 @@ import numpy as np
 import pytest
 from shapely.geometry import Point, box
 
-from ryan_library.functions.hydrology import datapack_ifd
-from ryan_library.functions.hydrology.datapack_ifd import (
+from ryan_hydrology.functions.hydrology import datapack_ifd
+from ryan_hydrology.functions.hydrology.datapack_ifd import (
     native_window,
     read_wa_curves,
     resolve_wa_ifd,
     unpack_weighted_depth,
 )
-from ryan_library.functions.hydrology.nested_storms import GridEvidence
+from ryan_hydrology.functions.hydrology.nested_storms import GridEvidence
 
 
 def test_window() -> None:

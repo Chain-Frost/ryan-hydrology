@@ -6,7 +6,7 @@ from typing import cast
 
 import pytest
 
-from ryan_library.functions.hydrology.kimberley_screening import (
+from ryan_hydrology.functions.hydrology.kimberley_screening import (
     AREA,
     ARIS,
     MAXIMUM,

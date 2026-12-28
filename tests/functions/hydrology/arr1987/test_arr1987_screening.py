@@ -2,9 +2,9 @@ from dataclasses import replace
 
 import pytest
 
-from ryan_library.functions.hydrology.arr1987.catalogue import METHODS
-from ryan_library.functions.hydrology.arr1987.equations import index_flood
-from ryan_library.functions.hydrology.arr1987.screening import Quantity, Review, candidate_methods, screen
+from ryan_hydrology.functions.hydrology.arr1987.catalogue import METHODS
+from ryan_hydrology.functions.hydrology.arr1987.equations import index_flood
+from ryan_hydrology.functions.hydrology.arr1987.screening import Quantity, Review, candidate_methods, screen
 
 PILBARA = "ARR1987_PILBARA_IFM"
 GOLDFIELDS = "ARR1987_EASTERN_GOLDFIELDS_PRM"

@@ -16,7 +16,8 @@ from math import isclose
 from pathlib import Path
 from typing import cast
 
-from ...file_verification import sha256_file
+from ryan_core.functions.file_verification import sha256_file
+
 from .qualification import Event, IFDContext, IFDRow, Receipt
 
 SOURCE_KEY = "BoM2016/ASCII/point-depth"
@@ -278,9 +279,9 @@ def _read_grids(  # noqa: C901 - retain the benchmarked validation and calculati
 ) -> tuple[NativeGridRegistration, tuple[float, float, int], tuple[IFDRow, ...]]:
     """Delegate native grid interpretation and full-polygon weighting to #351."""
     try:
-        rasters = import_module("ryan_library.functions.hydrology.spatial_ifd_rasters")
-        catchments = import_module("ryan_library.functions.hydrology.spatial_ifd_catchments")
-        grids = import_module("ryan_library.functions.hydrology.spatial_ifd")
+        rasters = import_module("ryan_hydrology.functions.hydrology.spatial_ifd_rasters")
+        catchments = import_module("ryan_hydrology.functions.hydrology.spatial_ifd_catchments")
+        grids = import_module("ryan_hydrology.functions.hydrology.spatial_ifd")
         rio = import_module("rasterio")
         fiona = import_module("fiona")
         np = import_module("numpy")

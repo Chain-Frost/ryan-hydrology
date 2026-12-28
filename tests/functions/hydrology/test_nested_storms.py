@@ -6,10 +6,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from ryan_core.functions.file_publication import staged_new_output
 
-from ryan_library.functions.file_publication import staged_new_output
-from ryan_library.functions.hydrology import nested_storm_tuflow as bundles
-from ryan_library.functions.hydrology.nested_storms import (
+from ryan_hydrology.functions.hydrology import nested_storm_tuflow as bundles
+from ryan_hydrology.functions.hydrology.nested_storms import (
     DepthAnchor,
     EventLosses,
     RainfallCurve,
@@ -18,7 +18,7 @@ from ryan_library.functions.hydrology.nested_storms import (
     generate_storm,
     write_tuflow_csv,
 )
-from ryan_library.functions.hydrology.rainfall_loss_screening import LossSpec
+from ryan_hydrology.functions.hydrology.rainfall_loss_screening import LossSpec
 
 
 def _curve() -> RainfallCurve:

@@ -14,8 +14,8 @@ from typing import Any, cast
 
 import pytest
 
-from ryan_library.functions.hydrology.nested_storm_tuflow import RainKind, write_tuflow_bundle
-from ryan_library.functions.hydrology.nested_storms import (
+from ryan_hydrology.functions.hydrology.nested_storm_tuflow import RainKind, write_tuflow_bundle
+from ryan_hydrology.functions.hydrology.nested_storms import (
     DepthAnchor,
     EventLosses,
     RainfallCurve,
@@ -23,7 +23,7 @@ from ryan_library.functions.hydrology.nested_storms import (
     generate_storm,
     write_tuflow_csv,
 )
-from ryan_library.functions.hydrology.rainfall_loss_screening import LossSpec
+from ryan_hydrology.functions.hydrology.rainfall_loss_screening import LossSpec
 
 
 def _storms() -> dict[str, StormResult]:

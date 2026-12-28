@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import pytest
 
-from ryan_library.functions.hydrology.storm_robustness import StormPeak, StormReview, review_storms
+from ryan_hydrology.functions.hydrology.storm_robustness import StormPeak, StormReview, review_storms
 
 
 def _rows(short: tuple[float, ...], long: tuple[float, ...]) -> list[StormPeak]:

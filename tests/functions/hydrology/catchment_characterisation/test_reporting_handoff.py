@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from ryan_library.functions.hydrology.catchment_characterisation import (
+from ryan_hydrology.functions.hydrology.catchment_characterisation import (
     HANDOFF_FIELDS,
     PROFILE_FIELDS,
     RECORD_FIELDS,

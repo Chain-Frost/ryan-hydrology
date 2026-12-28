@@ -4,8 +4,8 @@ import math
 
 import pytest
 
-from ryan_library.functions.hydrology import event_frequency as freq
-from ryan_library.functions.hydrology.rffe import parse_response, rffe_2016_aep_percent
+from ryan_hydrology.functions.hydrology import event_frequency as freq
+from ryan_hydrology.functions.hydrology.rffe import parse_response, rffe_2016_aep_percent
 
 
 @pytest.mark.parametrize(("x", "percent"), [(2, 50), (5, 20), (10, 10), (20, 5), (50, 2), (100, 1)])

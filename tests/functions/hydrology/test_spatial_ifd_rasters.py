@@ -7,8 +7,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from ryan_library.functions.hydrology.spatial_ifd import GridSpec, IFDSource, SpatialIFDGrid, write_ascii_grid
-from ryan_library.functions.hydrology.spatial_ifd_rasters import (
+from ryan_hydrology.functions.hydrology.spatial_ifd import GridSpec, IFDSource, SpatialIFDGrid, write_ascii_grid
+from ryan_hydrology.functions.hydrology.spatial_ifd_rasters import (
     compare_reference,
     read_reference_raster,
     weighted_depth,

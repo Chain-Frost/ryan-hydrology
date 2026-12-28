@@ -9,12 +9,12 @@ from pathlib import Path
 
 import pytest
 
-from ryan_library.functions.hydrology.arr1987.catalogue import ARIS
-from ryan_library.functions.hydrology.arr1987.equations import index_flood, rational
-from ryan_library.functions.hydrology.arr1987.rainfall import rainfall_requests
-from ryan_library.functions.hydrology.arr1987.screening import Quantity, Review
-from ryan_library.functions.hydrology.rainfall_inputs import Location, Receipt
-from ryan_library.functions.hydrology.rainfall_inputs.legacy_arr87 import (
+from ryan_hydrology.functions.hydrology.arr1987.catalogue import ARIS
+from ryan_hydrology.functions.hydrology.arr1987.equations import index_flood, rational
+from ryan_hydrology.functions.hydrology.arr1987.rainfall import rainfall_requests
+from ryan_hydrology.functions.hydrology.arr1987.screening import Quantity, Review
+from ryan_hydrology.functions.hydrology.rainfall_inputs import Location, Receipt
+from ryan_hydrology.functions.hydrology.rainfall_inputs.legacy_arr87 import (
     ARR87ContinuousResult,
     ARR87Curve,
     qualify_arr87_continuous_curves,

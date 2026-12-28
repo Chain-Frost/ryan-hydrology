@@ -5,9 +5,9 @@ from math import sqrt
 
 import pytest
 
-from ryan_library.functions.hydrology import kimberley_screening as k
-from ryan_library.functions.hydrology import wheatbelt_screening as w
-from ryan_library.functions.hydrology.flavell import kimberley, leinster, wheatbelt
+from ryan_hydrology.functions.hydrology import kimberley_screening as k
+from ryan_hydrology.functions.hydrology import wheatbelt_screening as w
+from ryan_hydrology.functions.hydrology.flavell import kimberley, leinster, wheatbelt
 
 from .test_inputs import NO_SLOPE, SITE
 

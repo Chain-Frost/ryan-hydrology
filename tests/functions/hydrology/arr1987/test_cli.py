@@ -4,7 +4,7 @@ from typing import cast
 
 import pytest
 
-from ryan_library.functions.hydrology.arr1987.batch import screen_file
+from ryan_hydrology.functions.hydrology.arr1987.batch import screen_file
 
 FIXTURE = Path(__file__).parents[3] / "fixtures" / "arr1987" / "synthetic_requests.json"
 

@@ -7,10 +7,14 @@ from typing import Literal
 
 import pytest
 
-from ryan_library.functions.hydrology.aatoc import FrequencyDuration, annualise_closure
-from ryan_library.functions.hydrology.aatoc_selection import DesignEvent, TPStatistic, select_critical_durations
-from ryan_library.functions.hydrology.closure_adapters import read_hydraulic_csv
-from ryan_library.functions.hydrology.roadway_closure import EventIdentity, TrafficabilityPolicy, assess_trafficability
+from ryan_hydrology.functions.hydrology.aatoc import FrequencyDuration, annualise_closure
+from ryan_hydrology.functions.hydrology.aatoc_selection import DesignEvent, TPStatistic, select_critical_durations
+from ryan_hydrology.functions.hydrology.closure_adapters import read_hydraulic_csv
+from ryan_hydrology.functions.hydrology.roadway_closure import (
+    EventIdentity,
+    TrafficabilityPolicy,
+    assess_trafficability,
+)
 
 
 def test_annual_maximum_probability_integral_and_contributions() -> None:

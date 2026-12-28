@@ -445,7 +445,7 @@ def read_arr_bom_point(
         raise ValueError(msg)
     # Do not reimplement the existing provider reader, transport or cache.
     try:
-        module = import_module("ryan_library.functions.hydrology.spatial_ifd")
+        module = import_module("ryan_hydrology.functions.hydrology.spatial_ifd")
     except ImportError as exc:
         msg = "Install an approved Ryan Tools #351-compatible environment for point replay"
         raise RuntimeError(msg) from exc

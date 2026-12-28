@@ -6,8 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from ryan_library.functions.hydrology.rainfall_inputs import Event, Location, Receipt, ancillary
-from ryan_library.functions.hydrology.rainfall_inputs.ancillary import (
+from ryan_hydrology.functions.hydrology.rainfall_inputs import Event, Location, Receipt, ancillary
+from ryan_hydrology.functions.hydrology.rainfall_inputs.ancillary import (
     exact_event_cell,
     read_arr_point_layers,
 )

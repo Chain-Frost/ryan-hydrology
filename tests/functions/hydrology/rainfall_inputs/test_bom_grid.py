@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from ryan_library.functions.hydrology.rainfall_inputs import (
+from ryan_hydrology.functions.hydrology.rainfall_inputs import (
     Event,
     IFDContext,
     IFDRow,
@@ -13,7 +13,7 @@ from ryan_library.functions.hydrology.rainfall_inputs import (
     Receipt,
     bom_grid,
 )
-from ryan_library.functions.hydrology.rainfall_inputs.bom_grid import (
+from ryan_hydrology.functions.hydrology.rainfall_inputs.bom_grid import (
     SOURCE_KEY,
     SYSTEM,
     NativeGridRegistration,

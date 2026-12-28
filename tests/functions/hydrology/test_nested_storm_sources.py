@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from ryan_library.functions.hydrology.nested_storm_sources import (
+from ryan_hydrology.functions.hydrology.nested_storm_sources import (
     apply_arr_loss_factors,
     arr_preburst_ratio,
     constant_preburst_increments,
@@ -19,9 +19,9 @@ from ryan_library.functions.hydrology.nested_storm_sources import (
     regional_storm_losses,
     selected_preburst_ratio,
 )
-from ryan_library.functions.hydrology.nested_storm_tuflow import write_tuflow_bundle
-from ryan_library.functions.hydrology.nested_storms import EventLosses, generate_storm
-from ryan_library.functions.hydrology.rainfall_loss_screening import LossSpec
+from ryan_hydrology.functions.hydrology.nested_storm_tuflow import write_tuflow_bundle
+from ryan_hydrology.functions.hydrology.nested_storms import EventLosses, generate_storm
+from ryan_hydrology.functions.hydrology.rainfall_loss_screening import LossSpec
 
 
 class _Response:

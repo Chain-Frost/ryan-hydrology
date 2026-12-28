@@ -6,7 +6,7 @@ from typing import cast
 
 import pytest
 
-from ryan_library.functions.hydrology.wheatbelt_screening import (
+from ryan_hydrology.functions.hydrology.wheatbelt_screening import (
     METHOD,
     RAIN_INPUT_CHECKS,
     Quantity,

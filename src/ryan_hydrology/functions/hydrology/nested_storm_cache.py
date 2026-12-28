@@ -14,7 +14,8 @@ from importlib import import_module
 from pathlib import Path
 from typing import Any, Protocol, cast
 
-from ..file_publication import staged_new_output
+from ryan_core.functions.file_publication import staged_new_output
+
 from .nested_storm_catchments import Catchment
 from .nested_storm_sources import ArrClient, ArrResponse, arr_point_request
 

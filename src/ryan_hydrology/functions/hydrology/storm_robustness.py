@@ -4,7 +4,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from math import isfinite
 
-from ..ensemble_statistics import summarise_ensemble
+from ryan_core.functions.ensemble_statistics import summarise_ensemble
 
 
 @dataclass(frozen=True)

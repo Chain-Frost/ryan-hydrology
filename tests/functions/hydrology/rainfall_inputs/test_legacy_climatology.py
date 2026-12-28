@@ -9,13 +9,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from ryan_library.functions.hydrology.rainfall_inputs import Event, IFDRow, Location, Receipt, climatology
-from ryan_library.functions.hydrology.rainfall_inputs.climatology import (
+from ryan_hydrology.functions.hydrology.rainfall_inputs import Event, IFDRow, Location, Receipt, climatology
+from ryan_hydrology.functions.hydrology.rainfall_inputs.climatology import (
     MARContext,
     qualify_point_mar,
     read_mar_catchment,
 )
-from ryan_library.functions.hydrology.rainfall_inputs.legacy_arr87 import (
+from ryan_hydrology.functions.hydrology.rainfall_inputs.legacy_arr87 import (
     ARR87Curve,
     ARR87MasterInputs,
     qualify_arr87_curves,
