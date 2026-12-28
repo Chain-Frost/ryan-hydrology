@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+[project]
+name = "ryan-hydrology"
+version = "0.0.0.dev0"
+description = "Regional flood estimates, rainfall inputs, storms and closure calculations"
+readme = "README.md"
+license = "SUL-1.0"
+requires-python = ">=3.11"
+dependencies = ["ryan-engineering-core", "numpy", "pandas", "scipy", "rasterio", "shapely", "pyproj", "requests", "geopandas", "fiona", "loguru", "pytuflow>=1.2", "pyrorb", "openpyxl"]
+[tool.setuptools.packages.find]
+where = ["src"]
+[tool.setuptools.package-data]
+"*" = ["*.json"]
+[tool.pytest.ini_options]
+addopts = "--import-mode=importlib"
+markers = ["slow: optional longer-running integration checks"]
