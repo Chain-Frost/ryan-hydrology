@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib as _hashlib
 import json
 import re
 from collections.abc import Mapping
@@ -14,6 +15,7 @@ from typing import Literal
 from ryan_core.functions.file_publication import staged_new_output
 from ryan_core.functions.file_verification import hash_file, is_junction
 
+from .nested_storms import RainfallCurve as _RainfallCurve
 from .nested_storms import StormResult, write_tuflow_csv
 
 RainKind = Literal["gross", "excess"]
@@ -21,11 +23,12 @@ _TOKEN = re.compile(r"[A-Za-z0-9_]{1,100}")
 
 
 _CONTROL_FILES = {"bc_dbase.csv", "Event_File.tef", "rainfall_losses.trd"}
+_MANIFEST = "manifest.json"
 
 
 def column_bundle_files(boundaries: Mapping[str, Mapping[str, StormResult]]) -> set[str]:
     """Return the exact relative filenames planned for a column bundle."""
-    return _CONTROL_FILES | {f"{name}.csv" for name in boundaries}
+    return _CONTROL_FILES | {_MANIFEST} | {f"{name}.csv" for name in boundaries}
 
 
 def check_storm_files(folder: Path, expected: set[str]) -> None:
@@ -107,17 +110,14 @@ def _write_controls(folder: Path, storms: Mapping[str, StormResult], boundary_na
         stream.write("Else\n    Pause == Nested Storm Event Not Recognised\nEnd If\n")
 
 
-def _event_manifest(storm: StormResult, kind: RainKind) -> dict[str, object]:
+def _event_manifest(storm: StormResult, kind: RainKind, *, legacy: bool = False) -> dict[str, object]:
     selected = storm.gross_mm if kind == "gross" else storm.excess_mm
     if selected is None:
         msg = "Missing rainfall series"
         raise ValueError(msg)
     initial, continuing = _loss_values(storm, kind)
-    curve = asdict(storm.curve)
-    if storm.curve.evidence is None:
-        del curve["evidence"]
-    return {
-        "curve": curve,
+    loss_selection = asdict(storm.loss_selection) if storm.loss_selection is not None else None
+    result: dict[str, object] = {
         "duration_min": storm.duration_min,
         "timestep_min": storm.timestep_min,
         "loading": storm.loading,
@@ -127,12 +127,76 @@ def _event_manifest(storm: StormResult, kind: RainKind) -> dict[str, object]:
         "exported_total_mm": fsum(selected),
         "preburst_mm": storm.preburst_mm,
         "preburst_intervals": storm.preburst_intervals,
-        "loss_selection": asdict(storm.loss_selection) if storm.loss_selection is not None else None,
+        "loss_selection": loss_selection,
         "applied_losses": asdict(storm.applied_losses) if storm.applied_losses is not None else None,
         "model_il_mm": initial,
         "model_cl_mm_per_hour": continuing,
-        "depth_checks": [asdict(check) for check in storm.depth_checks],
     }
+    if legacy:
+        result.update(curve=_curve_manifest(storm.curve), depth_checks=[asdict(check) for check in storm.depth_checks])
+        return result
+    if loss_selection is not None:
+        del loss_selection["preburst_increments_mm"]
+    anchors = tuple(anchor for anchor in storm.curve.anchors if anchor.duration_min <= storm.duration_min)
+    target = anchors[-1]
+    arfs = tuple(storm.arf_override if storm.arf_override is not None else anchor.arf for anchor in anchors)
+    result.update(
+        aep=storm.curve.aep,
+        scenario=storm.curve.scenario,
+        rainfall_kind=kind,
+        temporal_pattern={"method": "nested_frequency", "loading": storm.loading},
+        arf={"target_factor": arfs[-1], "applied": any(factor != 1.0 for factor in arfs)},
+        climate={
+            "input_adjusted": storm.curve.climate_input_adjusted,
+            "target_factor": target.rainfall_factor,
+            "applied_during_generation": any(anchor.rainfall_factor != 1.0 for anchor in anchors),
+        },
+        losses_applied=kind == "excess",
+    )
+    return result
+
+
+def _curve_manifest(curve: _RainfallCurve) -> dict[str, object]:
+    return {key: value for key, value in asdict(curve).items() if value is not None or key != "evidence"}
+
+
+def _add_record(records: dict[str, dict[str, object]], record: dict[str, object]) -> str:
+    encoded = json.dumps(record, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    key = _hashlib.sha256(encoded).hexdigest()
+    records.setdefault(key, record)
+    return key
+
+
+def _rainfall_provenance(
+    files: Mapping[str, Mapping[str, tuple[str, StormResult]]], digests: Mapping[str, str], kind: RainKind
+) -> dict[str, object]:
+    curves: dict[str, dict[str, object]] = {}
+    curve_ids: dict[int, str] = {}
+    events: dict[str, dict[str, object]] = {}
+    outputs: dict[str, object] = {}
+    for path, columns in files.items():
+        identities: dict[str, dict[str, str]] = {}
+        for heading, (event, storm) in columns.items():
+            curve_identity = id(storm.curve)
+            if curve_identity not in curve_ids:
+                curve = _curve_manifest(storm.curve)
+                curve_ids[curve_identity] = _add_record(curves, curve)
+            record = _event_manifest(storm, kind)
+            record["curve"] = curve_ids[curve_identity]
+            identities[heading] = {"event": event, "evidence": _add_record(events, record)}
+        outputs[path] = {"sha256": digests[path], "columns": identities}
+    return {
+        "schema_version": 1,
+        "units": {"time": "h", "rainfall": "mm/interval", "anchor_depth": "mm"},
+        "files": outputs,
+        "events": events,
+        "curves": curves,
+    }
+
+
+def _write_manifest(folder: Path, manifest: dict[str, object]) -> None:
+    with (folder / _MANIFEST).open("x", encoding="utf-8", newline="\n") as stream:
+        stream.write(json.dumps(manifest, indent=2, sort_keys=True, allow_nan=False) + "\n")
 
 
 def write_tuflow_bundle(folder: Path, storms: Mapping[str, StormResult], *, boundary_name: str, kind: RainKind) -> None:
@@ -150,9 +214,10 @@ def write_tuflow_bundle(folder: Path, storms: Mapping[str, StormResult], *, boun
         "rainfall_kind": kind,
         "boundary_name": boundary_name,
         "native_qualified": False,
-        "events": {name: _event_manifest(storm, kind) for name, storm in storms.items()},
+        "events": {name: _event_manifest(storm, kind, legacy=True) for name, storm in storms.items()},
     }
-    expected = _CONTROL_FILES | {f"rf_inflow/rain_{name}.csv" for name in storms}
+    files = {f"rf_inflow/rain_{name}.csv": {"Rainfall": (name, storm)} for name, storm in storms.items()}
+    expected = _CONTROL_FILES | files.keys()
     with staged_new_output(folder) as staged:
         inflow = staged / "rf_inflow"
         inflow.mkdir(parents=True)
@@ -160,9 +225,10 @@ def write_tuflow_bundle(folder: Path, storms: Mapping[str, StormResult], *, boun
             write_tuflow_csv(inflow / f"rain_{name}.csv", {"Rainfall": storm}, kind=kind)
         _write_controls(staged, storms, boundary_name, kind)
         check_storm_files(staged, expected)
-        manifest["sha256"] = {name: hash_file(staged / name).hex() for name in sorted(expected)}
-        with (staged / "manifest.json").open("x", encoding="utf-8") as stream:
-            stream.write(json.dumps(manifest, indent=2, allow_nan=False) + "\n")
+        digests = {name: hash_file(staged / name).hex() for name in expected}
+        manifest["sha256"] = digests
+        manifest["rainfall_provenance"] = _rainfall_provenance(files, digests, kind)
+        _write_manifest(staged, manifest)
 
 
 def validate_column_bundle(boundaries: Mapping[str, Mapping[str, StormResult]], *, kind: RainKind) -> None:
@@ -194,7 +260,17 @@ def write_column_bundle(folder: Path, boundaries: Mapping[str, Mapping[str, Stor
     validate_column_bundle(boundaries, kind=kind)
     with staged_new_output(folder) as staged:
         _write_columns(staged, boundaries, kind)
-        check_storm_files(staged, column_bundle_files(boundaries))
+        expected = column_bundle_files(boundaries)
+        check_storm_files(staged, expected - {_MANIFEST})
+        files = {
+            f"{boundary}.csv": {event: (event, storm) for event, storm in storms.items()}
+            for boundary, storms in boundaries.items()
+        }
+        digests = {name: hash_file(staged / name).hex() for name in files}
+        _write_manifest(
+            staged,
+            {"native_qualified": False, "rainfall_provenance": _rainfall_provenance(files, digests, kind)},
+        )
 
 
 def _write_columns(folder: Path, boundaries: Mapping[str, Mapping[str, StormResult]], kind: RainKind) -> None:

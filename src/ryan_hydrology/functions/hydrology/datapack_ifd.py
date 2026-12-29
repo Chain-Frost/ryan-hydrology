@@ -226,5 +226,10 @@ def read_wa_curves(
                         tuple(anchors),
                         evidence=evidence,
                         cautions=("Unadjusted 1961-1990 reference. No ARF. Not historical ARR87 IFD.",),
+                        provider="WA Datapack",
+                        source_sha256=SHA256,
+                        original_unit="mm",
+                        climate_input_adjusted=False,
+                        depth_basis="point" if geometry.geom_type == "Point" else "catchment_mean_point_depth",
                     )
     return result

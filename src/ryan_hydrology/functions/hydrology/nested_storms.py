@@ -17,6 +17,8 @@ from typing import Any, Literal, Protocol
 
 from ryan_core.functions.file_publication import staged_new_output
 
+from ._nested_storm_evidence import BomFileEvidence as _BomFileEvidence
+from .rainfall_inputs.qualification import Location as _Location
 from .rainfall_loss_screening import LossSpec, rainfall_excess_increments, reduced_burst_initial_loss
 
 Loading = Literal["FL", "ML", "BL"]
@@ -116,7 +118,13 @@ class ArrFileEvidence:
 
 @dataclass(frozen=True, slots=True)
 class RainfallCurve:
-    """One site, exact source probability label, and climate scenario."""
+    """One site, exact source probability label, and climate scenario.
+
+    Optional metadata addresses the point-depth inputs. The input climate
+    state is independent of the per-anchor rainfall factors used during
+    generation. A source digest covers saved file bytes or the canonical
+    response validated by the ARR cache, depending on the source.
+    """
 
     aep: str
     source: str
@@ -126,7 +134,16 @@ class RainfallCurve:
     ifd_baseline_year: int | None = None
     area_km2: float | None = None
     source_arf_override: float | None = None
-    evidence: GridEvidence | ArrFileEvidence | None = None
+    evidence: GridEvidence | ArrFileEvidence | _BomFileEvidence | None = None
+    provider: str | None = None
+    source_sha256: str | None = None
+    source_version: str | None = None
+    retrieved_utc: str | None = None
+    location: _Location | None = None
+    original_unit: str | None = None
+    climate_input_adjusted: bool | None = None
+    depth_basis: Literal["point", "catchment_mean_point_depth"] = "point"
+    region_labels: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self) -> None:
         if not self.aep.strip() or not self.source.strip() or not self.anchors:
@@ -397,7 +414,7 @@ def curve_from_bom(
         )
         for duration in sorted(ifd.durations_min)
     )
-    return RainfallCurve(aep, source, anchors, scenario)
+    return RainfallCurve(aep, source, anchors, scenario, provider="BoM", climate_input_adjusted=False)
 
 
 class ArrEvent(Protocol):
@@ -452,7 +469,15 @@ def curves_from_arr(events: Iterable[ArrEvent], *, source: str) -> tuple[Rainfal
         msg = "No ARR events supplied"
         raise ValueError(msg)
     return tuple(
-        RainfallCurve(aep, source, tuple(sorted(anchors, key=lambda anchor: anchor.duration_min)), scenario)
+        RainfallCurve(
+            aep,
+            source,
+            tuple(sorted(anchors, key=lambda anchor: anchor.duration_min)),
+            scenario,
+            provider="ARR Data Hub",
+            original_unit="mm",
+            climate_input_adjusted=True if scenario is not None else None,
+        )
         for (aep, scenario), anchors in groups.items()
     )
 

@@ -1,6 +1,8 @@
 """Synthetic tests for nested rainfall and explicit loss/adjustment conventions."""
 
 import csv
+import hashlib
+import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -13,11 +15,13 @@ from ryan_hydrology.functions.hydrology.nested_storms import (
     DepthAnchor,
     EventLosses,
     RainfallCurve,
+    StormResult,
     burst_losses_from_arr,
     curves_from_arr,
     generate_storm,
     write_tuflow_csv,
 )
+from ryan_hydrology.functions.hydrology.rainfall_inputs.qualification import Location
 from ryan_hydrology.functions.hydrology.rainfall_loss_screening import LossSpec
 
 
@@ -168,6 +172,124 @@ def test_initial_loss_does_not_reset_after_dry_gap() -> None:
     )
     assert result.gross_mm == (4, 0, 2)
     assert result.excess_mm == (2, 0, 2)
+
+
+@pytest.mark.parametrize("kind", ["gross", "excess"])
+def test_bundle_provenance_round_trip_and_csv_bytes(tmp_path: Path, kind: bundles.RainKind) -> None:
+    curve = RainfallCurve(
+        "1%",
+        "recorded point",
+        (DepthAnchor(1, 4, 0.5, 1.5), DepthAnchor(4, 8, 0.75, 1.25)),
+        "2050_SSP2",
+        provider="ARR Data Hub",
+        source_sha256="a" * 64,
+        location=Location(-27.5, 153.0, "EPSG:7844", "centroid"),
+        original_unit="mm",
+        climate_input_adjusted=False,
+    )
+    losses = EventLosses(
+        LossSpec(2, continuing_loss_mm_per_hour=0),
+        "complete",
+        preburst_increments_mm=(0.4, 0.8),
+        preburst_source="selected prefix",
+    )
+    events = {
+        "Future": generate_storm(curve, 4, loading="FL", losses=losses),
+        "Baseline": generate_storm(
+            RainfallCurve("2%", curve.source, _curve().anchors), 2, loading="BL", arf_override=1, losses=losses
+        ),
+    }
+    for combined in (False, True):
+        destination, replay = (tmp_path / f"{combined}-{name}" for name in ("original", "replay"))
+        expected: dict[str, dict[str, StormResult]]
+        if combined:
+            expected = {"RF.csv": events}
+            for folder in (destination, replay):
+                bundles.write_column_bundle(folder, {"RF": events}, kind=kind)
+            assert bundles.column_bundle_files({"RF": events}) == {path.name for path in destination.iterdir()}
+        else:
+            expected = {f"rf_inflow/rain_{name}.csv": {"Rainfall": storm} for name, storm in events.items()}
+            for folder in (destination, replay):
+                bundles.write_tuflow_bundle(folder, events, boundary_name="RF", kind=kind)
+        manifest = destination / "manifest.json"
+        assert manifest.read_bytes() == (replay / manifest.name).read_bytes()
+        evidence = json.loads(manifest.read_bytes())["rainfall_provenance"]
+        assert evidence["schema_version"] == 1
+        assert evidence["units"] == {"time": "h", "rainfall": "mm/interval", "anchor_depth": "mm"}
+        assert evidence == json.loads(json.dumps(evidence))
+        assert set(evidence["files"]) == set(expected)
+        assert len(evidence["events"]) == len(evidence["curves"]) == 2
+        for category in ("events", "curves"):
+            for key, record in evidence[category].items():
+                encoded = json.dumps(record, sort_keys=True, separators=(",", ":")).encode("utf-8")
+                assert key == hashlib.sha256(encoded).hexdigest()
+        for index, (relative, storms) in enumerate(expected.items()):
+            csv_path = destination / relative
+            reference = tmp_path / f"reference-{combined}-{index}.csv"
+            write_tuflow_csv(reference, storms, kind=kind)
+            assert csv_path.read_bytes() == reference.read_bytes()
+            output = evidence["files"][relative]
+            assert output["sha256"] == hashlib.sha256(reference.read_bytes()).hexdigest()
+            assert set(output["columns"]) == set(storms)
+            for name, storm in storms.items():
+                link = output["columns"][name]
+                assert link["event"] == (name if combined else tuple(events)[index])
+                record = evidence["events"][link["evidence"]]
+                source = evidence["curves"][record["curve"]]
+                assert record["aep"] == storm.curve.aep
+                assert record["duration_min"] == storm.duration_min
+                assert record["temporal_pattern"] == {"method": "nested_frequency", "loading": storm.loading}
+                assert record["rainfall_kind"] == kind
+                assert record["losses_applied"] is (kind == "excess")
+                assert record["preburst_mm"] == pytest.approx(1.2)
+                assert record["preburst_intervals"] == 2
+                assert record["loss_selection"]["preburst_source"] == "selected prefix"
+                assert "preburst_increments_mm" not in record["loss_selection"]
+                if storm.curve is curve:
+                    assert source["location"]["crs"] == "EPSG:7844"
+                    assert source["anchors"][-1]["point_depth_mm"] == 8
+                    assert source["source_sha256"] == "a" * 64
+                    assert source["provider"] == "ARR Data Hub"
+                    assert record["scenario"] == "2050_SSP2"
+                    assert record["arf"] == {"target_factor": 0.75, "applied": True}
+                    assert record["climate"] == {
+                        "input_adjusted": False,
+                        "target_factor": 1.25,
+                        "applied_during_generation": True,
+                    }
+                else:
+                    assert source["location"] is None
+                    assert source["provider"] is None
+                    assert record["climate"]["input_adjusted"] is None
+                    assert record["arf"] == {"target_factor": 1, "applied": False}
+
+
+def test_combined_manifest_stores_each_curve_once(tmp_path: Path) -> None:
+    curve = RainfallCurve("2%", "synthetic", tuple(DepthAnchor(minute, minute * 2) for minute in range(1, 61)))
+    losses = EventLosses(LossSpec(0, continuing_loss_mm_per_hour=0))
+    events = {f"D{duration}": generate_storm(curve, duration, losses=losses) for duration in range(30, 61)}
+    folder = tmp_path / "columns"
+    bundles.write_column_bundle(folder, {"RF": events}, kind="gross")
+    raw = (folder / "manifest.json").read_bytes()
+    evidence: dict[str, Any] = json.loads(raw)["rainfall_provenance"]
+    assert len(evidence["curves"]) == 1
+    assert len(evidence["events"]) == len(events)
+    assert len(evidence["files"]["RF.csv"]["columns"]) == len(events)
+    repeated: dict[str, Any] = {**evidence, "curves": {}}
+    repeated["events"] = {
+        key: {**event, "curve": evidence["curves"][event["curve"]]} for key, event in evidence["events"].items()
+    }
+    assert len(raw) < len(json.dumps({"rainfall_provenance": repeated}, indent=2).encode("utf-8")) / 2
+
+
+def test_bundle_rejects_ambiguous_event_identity(tmp_path: Path) -> None:
+    storm = generate_storm(_curve(), 4, losses=EventLosses(LossSpec(0, continuing_loss_mm_per_hour=0)))
+    storms = {"EVENT": storm, "event": storm}
+    with pytest.raises(ValueError, match="case-insensitively unique"):
+        bundles.write_column_bundle(tmp_path / "columns", {"RF": storms}, kind="gross")
+    with pytest.raises(ValueError, match="case-insensitively unique"):
+        bundles.write_tuflow_bundle(tmp_path / "events", storms, boundary_name="RF", kind="gross")
+    assert not list(tmp_path.iterdir())
 
 
 @pytest.mark.parametrize("column_format", [True, False])

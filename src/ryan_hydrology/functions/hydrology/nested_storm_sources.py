@@ -13,10 +13,20 @@ from math import isfinite, log10
 from pathlib import Path
 from typing import Any, Literal, Protocol, cast
 
+from ryan_hydrology.bom_ifd import BoMIFD as _BoMIFD
 from ryan_hydrology.bom_ifd import read_bom_ifd_csv as _read_bom_ifd_csv
 
+from ._nested_storm_evidence import BomFileEvidence as _BomFileEvidence
 from .event_frequency import aep_from_one_in_x
-from .nested_storms import ArrFileEvidence, BomDepthSource, DepthAnchor, EventLosses, RainfallCurve, curve_from_bom
+from .nested_storms import (
+    ArrFileEvidence,
+    BomDepthSource,
+    DepthAnchor,
+    EventLosses,
+    RainfallCurve,
+    curve_from_bom,
+)
+from .rainfall_inputs.qualification import Location as _Location
 from .rainfall_loss_screening import LossSpec
 
 
@@ -249,6 +259,21 @@ def _arf_notes(area_km2: float, factors: Mapping[int, float], override: float | 
     return tuple(notes)
 
 
+def _region_labels(response: ArrResponse) -> tuple[tuple[str, str], ...]:
+    labels: list[tuple[str, str]] = []
+    for layer_name, field in (
+        ("ARFParams", "Zone"),
+        ("PointTP", "Region"),
+        ("ArealTP", "Region"),
+        ("RiverRegion", "Region"),
+    ):
+        layer = response.layer(layer_name)
+        label: object = layer.get(field) if isinstance(layer, Mapping) else None
+        if isinstance(label, str) and label.strip():
+            labels.append((f"{layer_name}.{field}", label))
+    return tuple(labels)
+
+
 def curve_from_arr_response(
     response: ArrResponse,
     aep: str,
@@ -258,6 +283,10 @@ def curve_from_arr_response(
     climate: tuple[int, str] | None = None,
     area_km2: float = 0,
     arf_override: float | None = None,
+    source_sha256: str | None = None,
+    source_version: str | None = None,
+    retrieved_utc: str | None = None,
+    location: _Location | None = None,
 ) -> RainfallCurve:
     """Use exact IFD rows without requiring TPs. CC factors multiply the 1990 IFD.
 
@@ -282,6 +311,14 @@ def curve_from_arr_response(
         ifd_baseline_year=source_year,
         area_km2=area_km2,
         source_arf_override=arf_override,
+        provider="ARR Data Hub",
+        source_sha256=source_sha256,
+        source_version=source_version,
+        retrieved_utc=retrieved_utc,
+        location=location,
+        original_unit="mm",
+        climate_input_adjusted={1990: False, 2030: True}.get(source_year),
+        region_labels=_region_labels(response),
     )
 
 
@@ -322,7 +359,7 @@ def curve_from_arr_file(
         area_km2=area_km2,
         arf_override=arf_override,
     )
-    return replace(curve, evidence=evidence)
+    return replace(curve, evidence=evidence, source_sha256=evidence.sha256, source_version=evidence.datahub_version)
 
 
 def curve_from_bom_file(
@@ -336,16 +373,31 @@ def curve_from_bom_file(
     scenario: str | None = None,
 ) -> RainfallCurve:
     """Reuse the established BoM reader and the existing ARR ARF calculation."""
-    ifd = read_bom_source(path)
+    ifd = cast("_BoMIFD", read_bom_source(path))
     factors = arf_for_curve(response, aep=aep, durations=ifd.durations_min, area_km2=area_km2, override=arf_override)
     curve = curve_from_bom(
         ifd, aep, source=str(path), arf_by_duration=factors, rainfall_factors=rainfall_factors, scenario=scenario
+    )
+    probability = ifd.probability(aep)
+    evidence = _BomFileEvidence(
+        ifd.sha256,
+        str(ifd.latitude) if ifd.latitude is not None else None,
+        str(ifd.longitude) if ifd.longitude is not None else None,
+        str(ifd.nearest_latitude) if ifd.nearest_latitude is not None else None,
+        str(ifd.nearest_longitude) if ifd.nearest_longitude is not None else None,
+        ifd.issued,
+        probability.kind,
+        str(probability.value),
     )
     return replace(
         curve,
         cautions=_arf_notes(area_km2, factors, arf_override),
         area_km2=area_km2,
         source_arf_override=arf_override,
+        evidence=evidence,
+        source_sha256=ifd.sha256,
+        original_unit=ifd.rainfall_unit,
+        region_labels=_region_labels(response) if response is not None else (),
     )
 
 
