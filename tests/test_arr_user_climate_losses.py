@@ -11,7 +11,7 @@ from ryan_hydrology.functions.hydrology.arr_user_climate_losses import (
     native_omitted_preburst_adjustments,
     user_loss_adjustments,
 )
-from ryan_hydrology.functions.hydrology.rainfall_loss_screening import LossSpec, ScreeningStatus
+from ryan_hydrology.functions.hydrology.rainfall_loss_screening import LossSpec
 
 
 def _event(
