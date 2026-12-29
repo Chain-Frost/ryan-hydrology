@@ -75,11 +75,11 @@ Python version in `wheelhouse`. Provision any native or separately managed
 requirements for the features you use.
 
 ```console
-python -m pip install --no-index --find-links ./wheelhouse "ryan-hydrology==26.12.28.1"
+python -m pip install --no-index --find-links ./wheelhouse "ryan-hydrology"
 ```
 
 Add an extra inside the package requirement when needed, for example
-`ryan-hydrology[full]==26.12.28.1`.
+`ryan-hydrology[full]`.
 
 ## API and development
 
