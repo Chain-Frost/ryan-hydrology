@@ -16,6 +16,8 @@ from math import isclose, isfinite
 from pathlib import Path
 from typing import Any, Literal, Protocol, cast
 
+from ._bom_ifd import bom_reader as _bom_reader
+
 LossTiming = Literal["fractional", "full_increment"]
 
 
@@ -683,24 +685,8 @@ def screen_bom_ifd_csv(
     arf_by_event: Mapping[tuple[str, int], float] | None = None,
     rainfall_multiplier: float = 1.0,
 ) -> tuple[PatternScreen, ...]:
-    """Load BoM All Design/IFD CSV with the existing runoff-routing reader.
-
-    'python-runoff-routing' is an optional, in-development dependency. It is
-    intentionally not made mandatory in 'ryan-tools'; install it in the
-    calling environment or use 'screen_bom_ifd' with an imported BoMIFD.
-    """
-    try:
-        reader_name: str = "read_bom_ifd_csv"
-        reader = cast(
-            "Callable[[Path], _BoMSource]",
-            getattr(import_module("pyrorb.bom_ifd"), reader_name),
-        )
-    except ImportError as exc:
-        msg = (
-            "BoM CSV import requires the existing python-runoff-routing BoM reader; "
-            "install that package or pass its parsed object to screen_bom_ifd"
-        )
-        raise ImportError(msg) from exc
+    """Read a BoM CSV with ryan-hydrology[rainfall], or pass a table to screen_bom_ifd."""
+    reader: Callable[[Path], _BoMSource] = _bom_reader(import_module).read_bom_ifd_csv
     source = reader(Path(path))
     return screen_bom_ifd(
         source,

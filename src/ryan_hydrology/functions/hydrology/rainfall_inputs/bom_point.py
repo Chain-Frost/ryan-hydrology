@@ -13,6 +13,7 @@ from importlib import import_module
 from pathlib import Path
 from typing import Literal, Protocol, cast
 
+from .._bom_ifd import bom_reader as _bom_reader
 from .qualification import Event, IFDContext, IFDResult, IFDRow, Location, Receipt, normalize_ifd
 
 _SYSTEM = "BoM Design Rainfall System (2016 methodology)"
@@ -122,9 +123,9 @@ def read_bom_point_csv(  # noqa: C901 - retain the benchmarked validation and ca
         raise ValueError(msg)
     raw = receipt.verify(raw_path, as_of=as_of, max_age_days=max_age_days, reference_only=reference_only)
     try:
-        module = import_module("pyrorb.bom_ifd")
+        module = _bom_reader(import_module)
     except ImportError as exc:
-        msg = "Use an approved PyRORB installation for offline BoM CSV intake"
+        msg = str(exc)
         raise RuntimeError(msg) from exc
     table = cast("_Table", module.parse_bom_ifd_csv(raw, source_unit=required.source_unit))
     if table.sha256 != receipt.raw_sha256 or table.source_system != _SYSTEM:

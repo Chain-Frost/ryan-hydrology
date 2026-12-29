@@ -1,0 +1,115 @@
+"""Synthetic evidence at the optional PyRORB boundary."""
+
+from dataclasses import replace
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import pytest
+from pyrorb.arr_result_summary import DeterministicSummary
+from pyrorb.bom_ifd import read_bom_ifd_csv
+
+from ryan_hydrology.functions.hydrology.nested_storm_sources import read_bom_source
+from ryan_hydrology.functions.hydrology.nested_storms import DepthAnchor, RainfallCurve, generate_storm
+from ryan_hydrology.functions.hydrology.pyrorb_integration import build_gross_boundary, review_pyrorb_summary
+from ryan_hydrology.functions.hydrology.rainfall_loss_screening import LossSpec, screen_bom_ifd, screen_bom_ifd_csv
+
+
+def test_shared_bom_csv(tmp_path: Path) -> None:
+    path = tmp_path / "synthetic.csv"
+    path.write_text(
+        "IFD Design Rainfall Intensity (mm/h)\nDuration,Duration in min,1%,2%\n30 min,30,10,8\n1 hour,60,7,5\n",
+        encoding="utf-8",
+    )
+    table = read_bom_ifd_csv(path)
+    assert read_bom_source(path) == table
+    losses = {"1%": LossSpec(6, continuing_loss_mm_per_hour=0)}
+    result = screen_bom_ifd_csv(path, losses_by_aep=losses, aeps=["1%"])
+    assert result == screen_bom_ifd(table, losses_by_aep=losses, aeps=["1%"])
+    assert result[0].excess_mm == 0
+    assert result[1].excess_mm is None
+
+
+def _cell(duration: int, peak: float) -> dict[str, Any]:
+    members = [
+        {
+            "event_id": f"event-{duration}-{tp}",
+            "site_id": "print_1",
+            "site_label": "Outlet",
+            "metric_status": "complete",
+            "ensemble_order": tp,
+            "declared_timestep_hours": 0.5,
+            "declared_sample_count": 5,
+            "peak_m3_s": peak,
+        }
+        for tp in range(1, 11)
+    ]
+    return {
+        "site_id": "print_1",
+        "aep_label": "1%",
+        "duration_min": duration,
+        "expected_member_count": 10,
+        "completed_member_count": 10,
+        "complete_comparable_population": True,
+        "members": members,
+        "diagnostic_peak_ranking": [dict(row) for row in members],
+    }
+
+
+def _summary(second_peak: float = 10.0) -> DeterministicSummary:
+    return DeterministicSummary(
+        {
+            "critical_durations": [{"site_id": "print_1", "aep_label": "1%", "comparable_across_durations": True}],
+            "cell_sites": [_cell(60, 10.0), _cell(120, second_peak)],
+        }
+    )
+
+
+def test_pyrorb_review_preserves_critical_ties_and_member_ids() -> None:
+    summary = _summary()
+    before = summary.to_json()
+    result = review_pyrorb_summary(summary, site_id="print_1", aep_label="1%", durations_min=[60, 120])
+    assert result.critical_durations_min == (60, 120)
+    assert len(result.omissions) == 20
+    assert result.ranked[0].representative.run_id == "event-60-6"
+    assert summary.to_json() == before
+    with pytest.raises(ValueError, match="missing duration"):
+        review_pyrorb_summary(summary, site_id="print_1", aep_label="1%", durations_min=[60, 120, 180])
+    with pytest.raises(ValueError, match="comparable"):
+        review_pyrorb_summary(summary, site_id="print_1", aep_label="2%", durations_min=[60, 120])
+
+
+def test_pyrorb_review_requires_comparable_horizons_and_completed_members() -> None:
+    summary = _summary(12)
+    assert review_pyrorb_summary(
+        summary, site_id="print_1", aep_label="1%", durations_min=[60, 120]
+    ).critical_durations_min == (120,)
+    for member in summary.data["cell_sites"][1]["members"]:
+        member["declared_sample_count"] = 6
+    with pytest.raises(ValueError, match="comparable"):
+        review_pyrorb_summary(summary, site_id="print_1", aep_label="1%", durations_min=[60, 120])
+    summary = _summary()
+    summary.data["cell_sites"][0]["members"][0]["metric_status"] = "incomplete_output"
+    with pytest.raises(ValueError, match="Incomplete"):
+        review_pyrorb_summary(summary, site_id="print_1", aep_label="1%", durations_min=[60, 120])
+
+
+def test_gross_stepped_boundary(tmp_path: Path) -> None:
+    curve = RainfallCurve("1%", "synthetic", (DepthAnchor(1, 4), DepthAnchor(2, 6), DepthAnchor(4, 8)))
+    front = generate_storm(curve, 4, loading="FL")
+    back = generate_storm(curve, 4, loading="BL")
+    boundary = build_gross_boundary({"Front": front, "Back": back})
+    assert boundary.time_edges_seconds == (0, 60, 120, 180, 240)
+    assert boundary.totals_mm == (Decimal(8), Decimal(8))
+    assert boundary.trailing_zero_added
+    assert boundary.rows[0].depths_mm == boundary.rows[-1].depths_mm == (Decimal(0), Decimal(0))
+    assert boundary.rows[1].depths_mm == (Decimal(4), Decimal(1))
+    path = tmp_path / "gross.csv"
+    boundary.write_csv(path)
+    assert path.read_text(encoding="utf-8").splitlines()[0] == "Time_hours,Front,Back"
+    with pytest.raises(FileExistsError):
+        boundary.write_csv(path)
+    with pytest.raises(ValueError, match="same timestep"):
+        build_gross_boundary({"A": front, "B": replace(back, timestep_min=2)})
+    with pytest.raises(ValueError, match="same timestep"):
+        build_gross_boundary({"A": front, "B": generate_storm(curve, 2)})

@@ -26,12 +26,47 @@ assert aep_from_one_in_x(100) == 1.0
 | `rffe` | Regional Flood Frequency Estimation requests and tabular handling |
 | `spatial` | Spatial inputs, raster sampling and coordinate transforms |
 | `datapack` | Spatial Hydrology Datapack reads with HDF5 support |
-| `rainfall` | PyRORB BoM point rainfall inputs |
+| `rainfall` | PyRORB BoM CSVs, ensemble review and gross TUFLOW rainfall boundaries |
 | `full` | All package-managed extras |
 
 For example, install all package-managed features with
 `python -m pip install "ryan-hydrology[full]"`. Choose an individual extra for a
 smaller environment. Ryan Tools installs the `full` profiles.
+
+## Use PyRORB with Ryan Hydrology
+
+Install `ryan-hydrology[rainfall]` to use the shared BoM CSV reader without
+installing Ryan Tools. Other packages can use `pyrorb.bom_ifd.read_bom_ifd_csv`
+directly. Nested storms, loss screening and qualified point inputs use the same
+reader. Keep the original probability labels and request any intensity-to-depth
+conversion explicitly.
+
+For a completed deterministic design batch, supply both output files, one site,
+one AEP label and your independently planned durations.
+
+```python
+from pathlib import Path
+
+from pyrorb.arr_result_summary import read_deterministic_results
+from ryan_hydrology.functions.hydrology.pyrorb_integration import review_pyrorb_summary
+
+summary = read_deterministic_results(Path("design.effective.json"), Path("design.json"))
+review = review_pyrorb_summary(summary, site_id="print_1", aep_label="1%", durations_min=[60, 120])
+print(review.critical_durations_min, len(review.changes))
+```
+
+Each duration needs ten complete members and the same elapsed calculation
+horizon. The review reports median ties and sensitivity to single omissions.
+The TP number is the ensemble position. Use the retained event ID to look up
+the source pattern. These diagnostics do not select a native RORBwin event.
+
+For generated nested storms with matching clocks, call `build_gross_boundary`
+from the same integration module with a mapping of column names to
+`StormResult` objects. The returned PyRORB boundary supports
+`.write_csv(Path("gross.csv"))`. Select `Time_hours` and STEPPED rainfall in
+mm per interval. The physical clock includes preburst intervals and excludes
+any trailing zero added by the writer. Existing nested storm bundles still
+use their own `Time` heading and loss controls. No native model is run.
 
 ## Windows GIS and HDF5
 
