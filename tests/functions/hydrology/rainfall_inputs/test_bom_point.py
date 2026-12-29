@@ -34,13 +34,8 @@ CONTEXT = IFDContext(
 EVENTS = (Event(30, 0.5, "EY"), Event(60, 0.5, "AEP_percent"), Event(30, 50, "AEP_percent"))
 
 
-@pytest.fixture
-def source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Receipt, SimpleNamespace]:
-    """Portable boundary test double; true parser replay is a separate acceptance script."""
-    path = tmp_path / "synthetic.csv"
-    raw = b"synthetic reader interface test"
-    path.write_bytes(raw)
-    receipt = Receipt(
+def _receipt(raw: bytes) -> Receipt:
+    return Receipt(
         "IFD",
         CONTEXT.source_key,
         CONTEXT.data_version,
@@ -51,11 +46,20 @@ def source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Recei
         ISSUED,
         AS_OF,
         sha256(raw).hexdigest(),
-        "synthetic PyRORB boundary",
+        "synthetic parser boundary",
         ("Assumed synthetic datum; unadjusted annual values",),
         "mm",
         True,
     )
+
+
+@pytest.fixture
+def source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Receipt, SimpleNamespace]:
+    """Isolate post-parse metadata checks by injecting individual table defects."""
+    path = tmp_path / "synthetic.csv"
+    raw = b"synthetic reader interface test"
+    path.write_bytes(raw)
+    receipt = _receipt(raw)
     table = SimpleNamespace(
         source_system=CONTEXT.provider_version,
         sha256=receipt.raw_sha256,
@@ -81,10 +85,7 @@ def source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Recei
         assert source_unit == table.rainfall_unit
         return table
 
-    def reader_module(_: str) -> SimpleNamespace:
-        return SimpleNamespace(parse_bom_ifd_csv=parse)
-
-    monkeypatch.setattr(bom_point, "import_module", reader_module)
+    monkeypatch.setattr(bom_point, "_parse_bom_ifd_csv", parse)
     return path, receipt, table
 
 
@@ -208,25 +209,29 @@ def test_no_missing_event_or_stale_capture(source: tuple[Path, Receipt, SimpleNa
     assert reference.manifest()["status"] == "reference_only"
 
 
-def test_missing_reader(source: tuple[Path, Receipt, SimpleNamespace], monkeypatch: pytest.MonkeyPatch) -> None:
-    path, receipt, _ = source
-
-    def unavailable(_: str) -> None:
-        msg = "missing PyRORB"
-        raise ImportError(msg)
-
-    monkeypatch.setattr(bom_point, "import_module", unavailable)
-    with pytest.raises(RuntimeError, match="approved PyRORB"):
-        read_bom_point_csv(
-            path,
-            receipt,
-            CONTEXT,
-            EVENTS,
-            requested=REQUEST,
-            issued_on=ISSUED,
-            as_of=AS_OF,
-            max_age_days=30,
-        )
+def test_point_qualification_uses_the_complete_reader(tmp_path: Path) -> None:
+    path = tmp_path / "synthetic.csv"
+    raw = (
+        b"All Design Rainfall Depth (mm)\r\n"
+        b"Issued:,24 November 2026\r\n"
+        b"Requested coordinate:,Latitude,-31.9505,Longitude,115.8627\r\n"
+        b"Nearest grid cell:,Latitude,31.9625 (S),Longitude,115.8625 (E)\r\n"
+        b"Duration,Duration in min,0.5EY,1 in 200,50%\r\n"
+        b"30 min,30,10,30,12\r\n1 hour,60,20,45,24\r\n"
+    )
+    path.write_bytes(raw)
+    result = read_bom_point_csv(
+        path,
+        _receipt(raw),
+        CONTEXT,
+        EVENTS,
+        requested=REQUEST,
+        issued_on=ISSUED,
+        as_of=AS_OF,
+        max_age_days=30,
+    )
+    assert result.original_labels == ("0.5EY", "1 in 200", "50%")
+    assert [row.value for row in result.normalized.rows] == [10, 45, 12]
 
 
 def test_tie_uses_declared_echo_not_inferred_rounding(source: tuple[Path, Receipt, SimpleNamespace]) -> None:

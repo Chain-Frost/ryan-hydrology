@@ -15,6 +15,8 @@ def test_rffe_denominators(x: int, percent: int) -> None:
     assert freq.one_in_x_from_aep(percent) == x
     assert freq.aep_from_ari(x, basis="annual") == percent
     assert freq.ari_from_aep(percent, basis="annual") == x
+    assert freq.aep_fraction_to_percent(1 / x) == percent
+    assert freq.aep_percent_to_fraction(percent) == 1 / x
 
 
 def test_native_schema_is_preserved() -> None:
@@ -32,6 +34,30 @@ def test_bom_published_rounded_values(years: float, percent: float) -> None:
     # BoM Design Rainfalls probability terminology table, AEP rounded to two decimals.
     assert freq.aep_from_ari(years, basis="partial") == pytest.approx(percent, abs=0.005)
     assert freq.aep_from_ey(1 / years) == pytest.approx(percent, abs=0.005)
+    aep = freq.aep_from_ari(years, basis="partial")
+    assert freq.aep_fraction_to_percent(freq.aep_percent_to_fraction(aep)) == pytest.approx(aep, rel=1e-15)
+
+
+@pytest.mark.parametrize(("fraction", "percent"), [(0, 0), (0.001, 0.1), (0.005, 0.5), (1, 100)])
+def test_convert_aep_representations(fraction: float, percent: float) -> None:
+    assert freq.aep_fraction_to_percent(fraction) == percent
+    assert freq.aep_percent_to_fraction(percent) == fraction
+
+
+@pytest.mark.parametrize("value", [True, False, -0.01, 101, math.nan, math.inf, -math.inf, 10**400])
+def test_invalid_aep_representations(value: float) -> None:
+    with pytest.raises(ValueError, match="AEP fraction"):
+        freq.aep_fraction_to_percent(value)
+    with pytest.raises(ValueError, match="AEP percent"):
+        freq.aep_percent_to_fraction(value)
+
+
+def test_aep_representations_require_explicit_scale() -> None:
+    assert freq.aep_percent_to_fraction(0.01) == 0.0001
+    with pytest.raises(ValueError, match="AEP fraction"):
+        freq.aep_fraction_to_percent(2)
+    with pytest.raises(ValueError, match="too small"):
+        freq.aep_percent_to_fraction(math.ulp(0.0))
 
 
 def test_inverse_and_endpoints() -> None:

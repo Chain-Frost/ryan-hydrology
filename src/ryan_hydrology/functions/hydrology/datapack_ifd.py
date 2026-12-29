@@ -1,10 +1,10 @@
-"""Read native WA BoM 2016 point-depth curves from the verified v1.2 Datapack.
+"""Read native WA BoM 2016 point-depth curves from the verified Datapack.
 
 Use the release downloader first. All input geometries must be in GDA94 longitude,
 latitude order. A spatial average of point depths has no ARF or climate adjustment.
-Use h5py (optional outside Windows) with the unzipped v1.2 profile. Example::
+Use h5py (optional outside Windows) with the extracted v1.4.0 complete ZIP. Example::
 
-    path = resolve_wa_ifd(root, root / "datapack-v1.2.json")
+    path = resolve_wa_ifd(root, root / "project.json")
     curves = read_wa_curves(path, {"A": polygon}, ("01000",), (60, 1440))
     curve = curves["A", "01000"]
 
@@ -46,7 +46,27 @@ COLS = 652
 
 
 def resolve_wa_ifd(root: Path, inventory: Path) -> Path:
-    """Resolve the public inventory entry against an extracted Datapack root."""
+    """Resolve a v1.4.0 project or legacy v1.2 inventory. The reader hashes the grid."""
+    if inventory.name == "project.json":
+        # The complete distribution embeds the unchanged v1.2.0 profile.
+        # Only use fixed paths, never paths supplied by an untrusted config.
+        index = "hydrology-datapack-1.2.0-complete.index.json"
+        digest = "4a65214dd7181972a2d942f27505428d63e5b3a8e91f9fba21305aeff1bed94a"
+        expected = {"schema_version": 1, "data_root": "registry", "indices": [{"path": index, "sha256": digest}]}
+        if inventory != root / "project.json" or json.loads(inventory.read_bytes()) != expected:
+            msg = "Wrong complete Datapack project"
+            raise ValueError(msg)
+        profile = root / "registry/1.2.0/complete"
+        receipt = (root / index).read_bytes()
+        if hashlib.sha256(receipt).hexdigest() != digest or (profile / "installed-index.json").read_bytes() != receipt:
+            msg = "Wrong complete Datapack index"
+            raise ValueError(msg)
+        manifest = (profile / "manifest.json").read_bytes()
+        if hashlib.sha256(manifest).hexdigest() != json.loads(receipt)["manifest_sha256"]:
+            msg = "Wrong complete Datapack manifest"
+            raise ValueError(msg)
+        return profile / RELATIVE.removeprefix("profiles/complete/")
+
     data = json.loads(inventory.read_bytes())
     entry = data["datasets"][RESOURCE]
     if (

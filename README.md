@@ -10,13 +10,38 @@ Use Python 3.11 or later. The CI runtime matrix covers Python 3.11, 3.13 and 3.1
 python -m pip install ryan-hydrology
 ```
 
-See [release 26.12.28.1 on PyPI](https://pypi.org/project/ryan-hydrology/26.12.28.1/) for release files and metadata.
+See [Ryan Hydrology on PyPI](https://pypi.org/project/ryan-hydrology/) for release files and metadata.
 
 ```python
 from ryan_hydrology.functions.hydrology.event_frequency import aep_from_one_in_x
 
 assert aep_from_one_in_x(100) == 1.0
 ```
+
+See [AEP conventions and FFA Toolkit exchange](docs/ffa-comparison.md) for explicit
+fraction and percent conversions. Install `ryan-hydrology[analysis]` for the regional comparison example.
+
+## Read a BoM design rainfall CSV
+
+The reader in this source revision works offline with the Python standard
+library. Install the base wheel from this revision or a release containing
+`ryan_hydrology.bom_ifd`. Earlier releases such as 26.12.28.1 predate this API.
+
+```python
+from pathlib import Path
+
+from ryan_hydrology.bom_ifd import read_bom_ifd_csv
+
+table = read_bom_ifd_csv(Path("design.csv"))
+event = table.probability("1% AEP")
+depth_mm = table.depth_mm_at(30, event, convert_intensity=True)
+```
+
+Use an exact probability label and duration in minutes from your file.
+`depth_mm_at` converts mm/h to interval depth only on explicit request.
+`parse_bom_ifd_csv(raw)` accepts bytes and preserves the original source,
+metadata, units and SHA-256. The parser treats EY, AEP and ARI as distinct
+labels and leaves interpolation and modelling decisions to callers.
 
 ## Optional features
 
@@ -26,14 +51,29 @@ assert aep_from_one_in_x(100) == 1.0
 | `rffe` | Regional Flood Frequency Estimation requests and tabular handling |
 | `spatial` | Spatial inputs, raster sampling and coordinate transforms |
 | `datapack` | Spatial Hydrology Datapack reads with HDF5 support |
-| `rainfall` | PyRORB BoM point rainfall inputs |
+| `rainfall` | Ryan Core unit conversion, qualified point rainfall, nested storms and sensitivity review |
+| `analysis` | Ryan Core statistics and unit conversion, NumPy, regional methods and road profiles |
 | `full` | All package-managed extras |
 
 For example, install all package-managed features with
 `python -m pip install "ryan-hydrology[full]"`. Choose an individual extra for a
 smaller environment. Ryan Tools installs the `full` profiles.
 
+For workflows that previously relied on NumPy and Ryan Core being installed
+by default, install `ryan-hydrology[analysis]`. Reading a BoM CSV does not
+require any extra. Features that use Ryan Core install Pint for unit conversion.
+The nested storm, rainfall loss and point qualification
+workflows use the same parser. Model-specific result review and export
+adapters belong in downstream applications.
+
 ## Windows GIS and HDF5
+
+For the [v1.4.0 complete ZIP](https://github.com/Chain-Frost/hydrology-datapack/releases/tag/v1.4.0),
+extract once and pass the extraction directory and its `project.json` to
+`resolve_wa_ifd(root, root / "project.json")`. This selects the embedded 1.2.0
+baseline. `read_wa_curves` verifies the NetCDF bytes before using them.
+Set `WA_IFD_ROOT` to that directory to replay the point and polygon controls.
+The legacy v1.2 inventory remains supported.
 
 Spatial and Datapack features use GIS dependencies. Datapack reads also require
 HDF5 support through `h5py`. For a Windows setup matching CI, run
@@ -65,14 +105,15 @@ capability, nested-storm and preflight checks before changing the approved wheel
 
 Put the selected wheel and its Python dependencies for your platform and
 Python version in `wheelhouse`. Provision any native or separately managed
-requirements for the features you use.
+requirements for the features you use. For BoM CSV reading, include a
+wheel containing `ryan_hydrology.bom_ifd` and run the import check below.
 
 ```console
-python -m pip install --no-index --find-links ./wheelhouse "ryan-hydrology==26.12.28.1"
+python -m pip install --no-index --find-links ./wheelhouse ryan-hydrology
+python -I -c "from ryan_hydrology.bom_ifd import read_bom_ifd_csv"
 ```
 
-Add an extra inside the package requirement when needed, for example
-`ryan-hydrology[full]==26.12.28.1`.
+Use `"ryan-hydrology[full]"` in the install command to include all extras.
 
 ## API and development
 

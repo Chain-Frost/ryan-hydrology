@@ -1,7 +1,6 @@
 """Conservative, rainfall-excess-only screening of design storm temporal patterns.
 
-The input adapters intentionally reuse the BoM reader in 'pyrorb.bom_ifd'
-(if installed) and the ARR 2026 assembly in 'pytuflow.arr'. Neither is copied here.
+The input adapters share the local BoM CSV reader and use PyTUFLOW for ARR 2026 assembly.
 A zero verdict applies only to the selected patterns and stated loss convention;
 it is not a statement about routed model discharge or unexamined patterns.
 """
@@ -11,10 +10,12 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
-from importlib import import_module
+from importlib import import_module as import_module  # noqa: PLC0414 - published Ryan Tools compatibility export
 from math import isclose, isfinite
 from pathlib import Path
 from typing import Any, Literal, Protocol, cast
+
+from ryan_hydrology.bom_ifd import read_bom_ifd_csv as _read_bom_ifd_csv
 
 LossTiming = Literal["fractional", "full_increment"]
 
@@ -606,7 +607,7 @@ def screen_bom_ifd(
     arf_by_event: Mapping[tuple[str, int], float] | None = None,
     rainfall_multiplier: float = 1.0,
 ) -> tuple[PatternScreen, ...]:
-    """Screen existing 'pyrorb.bom_ifd.BoMIFD' using PyTUFLOW TPs.
+    """Screen existing 'ryan_hydrology.bom_ifd.BoMIFD' using PyTUFLOW TPs.
 
     AEP strings remain exact (EY, percentage and '1 in N' are not interchangeable).
     Losses may be a fixed AEP entry or a duration-keyed AEP entry. Burst IL
@@ -683,24 +684,8 @@ def screen_bom_ifd_csv(
     arf_by_event: Mapping[tuple[str, int], float] | None = None,
     rainfall_multiplier: float = 1.0,
 ) -> tuple[PatternScreen, ...]:
-    """Load BoM All Design/IFD CSV with the existing runoff-routing reader.
-
-    'python-runoff-routing' is an optional, in-development dependency. It is
-    intentionally not made mandatory in 'ryan-tools'; install it in the
-    calling environment or use 'screen_bom_ifd' with an imported BoMIFD.
-    """
-    try:
-        reader_name: str = "read_bom_ifd_csv"
-        reader = cast(
-            "Callable[[Path], _BoMSource]",
-            getattr(import_module("pyrorb.bom_ifd"), reader_name),
-        )
-    except ImportError as exc:
-        msg = (
-            "BoM CSV import requires the existing python-runoff-routing BoM reader; "
-            "install that package or pass its parsed object to screen_bom_ifd"
-        )
-        raise ImportError(msg) from exc
+    """Read a BoM CSV or pass an existing table to screen_bom_ifd."""
+    reader: Callable[[Path], _BoMSource] = _read_bom_ifd_csv
     source = reader(Path(path))
     return screen_bom_ifd(
         source,

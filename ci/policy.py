@@ -32,6 +32,7 @@ def check(root: Path, name: str, *, wheel: bool, release: bool) -> None:
     package = name.replace("-", "_")
     version = str(project["version"])
     require(project["name"] == name, "unexpected distribution")
+    require(not project["dependencies"], "the reader base must have no external dependencies")
     source = root / "src" / package
     require((source / "py.typed").is_file(), "missing typing marker")
     for path in source.rglob("*.py"):
@@ -43,8 +44,8 @@ def check(root: Path, name: str, *, wheel: bool, release: bool) -> None:
             else:
                 continue
             require(
-                all(item.split(".")[0] != "ryan_library" for item in imports),
-                "reverse dependency on Ryan Tools",
+                all(item.split(".")[0] not in {"ryan_library", "pyrorb"} for item in imports),
+                "reverse dependency on Ryan Tools or PyRORB",
             )
     if not (wheel or release):
         return
@@ -95,10 +96,11 @@ def check(root: Path, name: str, *, wheel: bool, release: bool) -> None:
         dependencies = meta.get_all("Requires-Dist", [])
         for item in dependencies:
             require(
-                not re.match(r"ryan[-_.]tools\b", item, re.IGNORECASE),
+                not re.match(r"(?:ryan[-_.]tools|pyrorb)\b", item, re.IGNORECASE),
                 "reverse distribution dependency",
             )
             require("@" not in item, "direct-URL requirement")
+            require("extra ==" in item, "unexpected base wheel dependency")
         if release:
             require(
                 bool(re.fullmatch(r"[1-9]\d{1,3}\.\d{1,2}\.\d{1,2}\.[1-9]\d*", version)),
