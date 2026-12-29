@@ -13,7 +13,8 @@ from math import isfinite, log10
 from pathlib import Path
 from typing import Any, Literal, Protocol, cast
 
-from ._bom_ifd import bom_reader as _bom_reader
+from ryan_hydrology.bom_ifd import read_bom_ifd_csv as _read_bom_ifd_csv
+
 from .event_frequency import aep_from_one_in_x
 from .nested_storms import ArrFileEvidence, BomDepthSource, DepthAnchor, EventLosses, RainfallCurve, curve_from_bom
 from .rainfall_loss_screening import LossSpec
@@ -109,7 +110,7 @@ def fetch_arr_response(
 
 def read_bom_source(path: Path) -> BomDepthSource:
     """Use the established BoM CSV reader, not another CSV dialect parser."""
-    return _bom_reader(import_module).read_bom_ifd_csv(path)
+    return _read_bom_ifd_csv(path)
 
 
 def _arr_probability_label(aep: str) -> str:

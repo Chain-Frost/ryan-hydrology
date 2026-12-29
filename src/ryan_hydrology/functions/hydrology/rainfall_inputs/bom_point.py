@@ -1,4 +1,4 @@
-"""Qualify retained BoM2016 point CSVs through the existing PyRORB reader."""
+"""Qualify retained BoM2016 point CSVs through the shared BoM reader."""
 
 from __future__ import annotations
 
@@ -9,11 +9,13 @@ from dataclasses import asdict, dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal
 from fractions import Fraction
-from importlib import import_module
+from importlib import import_module as import_module  # noqa: PLC0414 - published Ryan Tools compatibility export
 from pathlib import Path
-from typing import Literal, Protocol, cast
+from typing import Literal, Protocol
+from typing import cast as cast  # noqa: PLC0414 - published Ryan Tools compatibility export
 
-from .._bom_ifd import bom_reader as _bom_reader
+from ryan_hydrology.bom_ifd import parse_bom_ifd_csv as _parse_bom_ifd_csv
+
 from .qualification import Event, IFDContext, IFDResult, IFDRow, Location, Receipt, normalize_ifd
 
 _SYSTEM = "BoM Design Rainfall System (2016 methodology)"
@@ -26,22 +28,6 @@ class _Probability(Protocol):
     def kind(self) -> str: ...
     @property
     def value(self) -> Decimal: ...
-
-
-class _Table(Protocol):
-    sha256: str
-    source_system: str
-    issued: str | None
-    latitude: Decimal | None
-    longitude: Decimal | None
-    nearest_latitude: Decimal | None
-    nearest_longitude: Decimal | None
-    rainfall_unit: Literal["mm", "mm/h"]
-    table_kind: Literal["ifd", "all_design"]
-    probabilities: tuple[_Probability, ...]
-    durations_min: tuple[int, ...]
-    values: tuple[tuple[Decimal, ...], ...]
-    raw_preamble: tuple[tuple[str, ...], ...]
 
 
 @dataclass(frozen=True)
@@ -122,17 +108,12 @@ def read_bom_point_csv(  # noqa: C901 - retain the benchmarked validation and ca
         msg = "Require native BoM2016 annual point data and one declared geographic datum"
         raise ValueError(msg)
     raw = receipt.verify(raw_path, as_of=as_of, max_age_days=max_age_days, reference_only=reference_only)
-    try:
-        module = _bom_reader(import_module)
-    except ImportError as exc:
-        msg = str(exc)
-        raise RuntimeError(msg) from exc
-    table = cast("_Table", module.parse_bom_ifd_csv(raw, source_unit=required.source_unit))
+    table = _parse_bom_ifd_csv(raw, source_unit=required.source_unit)
     if table.sha256 != receipt.raw_sha256 or table.source_system != _SYSTEM:
         msg = "BoM source identity mismatch"
         raise ValueError(msg)
     actual = replace(required, source_key=f"BoM2016/CSV/{table.table_kind}", source_unit=table.rainfall_unit)
-    # The upstream reader exposes metadata rows. Do not allow repeated keys to
+    # The shared reader exposes metadata rows. Do not allow repeated keys to
     # overwrite a different request, date, or selected cell.
     for name in ("issued", "requested coordinate", "nearest grid cell"):
         if sum(bool(row) and row[0].strip().lower().rstrip(":") == name for row in table.raw_preamble) != 1:

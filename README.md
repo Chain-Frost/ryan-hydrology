@@ -18,6 +18,28 @@ from ryan_hydrology.functions.hydrology.event_frequency import aep_from_one_in_x
 assert aep_from_one_in_x(100) == 1.0
 ```
 
+## Read a BoM design rainfall CSV
+
+The reader in this source revision works offline with the Python standard
+library. Install the base wheel from this revision or a release containing
+`ryan_hydrology.bom_ifd`. Earlier releases such as 26.12.28.1 predate this API.
+
+```python
+from pathlib import Path
+
+from ryan_hydrology.bom_ifd import read_bom_ifd_csv
+
+table = read_bom_ifd_csv(Path("design.csv"))
+event = table.probability("1% AEP")
+depth_mm = table.depth_mm_at(30, event, convert_intensity=True)
+```
+
+Use an exact probability label and duration in minutes from your file.
+`depth_mm_at` converts mm/h to interval depth only on explicit request.
+`parse_bom_ifd_csv(raw)` accepts bytes and preserves the original source,
+metadata, units and SHA-256. The parser treats EY, AEP and ARI as distinct
+labels and leaves interpolation and modelling decisions to callers.
+
 ## Optional features
 
 | Extra | Adds |
@@ -26,47 +48,19 @@ assert aep_from_one_in_x(100) == 1.0
 | `rffe` | Regional Flood Frequency Estimation requests and tabular handling |
 | `spatial` | Spatial inputs, raster sampling and coordinate transforms |
 | `datapack` | Spatial Hydrology Datapack reads with HDF5 support |
-| `rainfall` | PyRORB BoM CSVs, ensemble review and gross TUFLOW rainfall boundaries |
+| `rainfall` | Ryan Core unit conversion, qualified point rainfall, nested storms and sensitivity review |
+| `analysis` | Ryan Core statistics and unit conversion, NumPy, regional methods and road profiles |
 | `full` | All package-managed extras |
 
 For example, install all package-managed features with
 `python -m pip install "ryan-hydrology[full]"`. Choose an individual extra for a
 smaller environment. Ryan Tools installs the `full` profiles.
 
-## Use PyRORB with Ryan Hydrology
-
-Install `ryan-hydrology[rainfall]` to use the shared BoM CSV reader without
-installing Ryan Tools. Other packages can use `pyrorb.bom_ifd.read_bom_ifd_csv`
-directly. Nested storms, loss screening and qualified point inputs use the same
-reader. Keep the original probability labels and request any intensity-to-depth
-conversion explicitly.
-
-For a completed deterministic design batch, supply both output files, one site,
-one AEP label and your independently planned durations.
-
-```python
-from pathlib import Path
-
-from pyrorb.arr_result_summary import read_deterministic_results
-from ryan_hydrology.functions.hydrology.pyrorb_integration import review_pyrorb_summary
-
-summary = read_deterministic_results(Path("design.effective.json"), Path("design.json"))
-review = review_pyrorb_summary(summary, site_id="print_1", aep_label="1%", durations_min=[60, 120])
-print(review.critical_durations_min, len(review.changes))
-```
-
-Each duration needs ten complete members and the same elapsed calculation
-horizon. The review reports median ties and sensitivity to single omissions.
-The TP number is the ensemble position. Use the retained event ID to look up
-the source pattern. These diagnostics do not select a native RORBwin event.
-
-For generated nested storms with matching clocks, call `build_gross_boundary`
-from the same integration module with a mapping of column names to
-`StormResult` objects. The returned PyRORB boundary supports
-`.write_csv(Path("gross.csv"))`. Select `Time_hours` and STEPPED rainfall in
-mm per interval. The physical clock includes preburst intervals and excludes
-any trailing zero added by the writer. Existing nested storm bundles still
-use their own `Time` heading and loss controls. No native model is run.
+For workflows that previously relied on NumPy and Ryan Core being installed
+by default, install `ryan-hydrology[analysis]`. Reading a BoM CSV does not
+require any extra. The nested storm, rainfall loss and point qualification
+workflows use the same parser. Model-specific result review and export
+adapters belong in downstream applications.
 
 ## Windows GIS and HDF5
 
