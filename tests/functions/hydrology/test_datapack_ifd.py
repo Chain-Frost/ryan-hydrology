@@ -1,6 +1,7 @@
 """Native grid, packing and optional exact release replay."""
 
 import hashlib
+import json
 import os
 from pathlib import Path
 
@@ -43,9 +44,10 @@ def test_refuse_corruption(tmp_path: Path) -> None:
 def test_published() -> None:
     root = os.getenv("WA_IFD_ROOT")
     if not root:
-        pytest.skip("Supply extracted v1.2 directory and public inventory")
+        pytest.skip("Supply the extracted complete ZIP or legacy v1.2 directory")
     folder = Path(root)
-    path = resolve_wa_ifd(folder, folder / "datapack-v1.2.json")
+    project = folder / "project.json"
+    path = resolve_wa_ifd(folder, project if project.exists() else folder / "datapack-v1.2.json")
     sites = {"point": Point(118.0125, -22.2625), "polygon": box(118.005, -22.27, 118.02, -22.255)}
     curves = read_wa_curves(path, dict(sites), ("01000",), (60, 1440))
     for site in sites:
@@ -110,3 +112,36 @@ def test_receipts_from_native_grid(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     assert b.bands[0].fill == 65535
     assert b.geometry_wkb_sha256 == hashlib.sha256(sites["B"].wkb).hexdigest()
     assert read_wa_curves(path, dict(sites), ("01000",), (60,))["B", "01000"].evidence is None
+
+
+def test_complete_project(tmp_path: Path) -> None:
+    profile = tmp_path / "registry/1.2.0/complete"
+    profile.mkdir(parents=True)
+    index = tmp_path / "hydrology-datapack-1.2.0-complete.index.json"
+    receipt = {
+        "asset": {
+            "bytes": 398240015,
+            "name": "hydrology-datapack-1.2.0-complete.zip",
+            "sha256": "14bf74949ce72c1338f29a429c0608495d0378bded1fbd0d45fac55ef005d8f0",
+        },
+        "manifest_sha256": "53acfa976a87447a603f170580648f37b17e5665279fcd258a5734a2ae8e6363",
+        "pack_version": "1.2.0",
+        "profile": "complete",
+        "schema_version": 2,
+    }
+    raw = (json.dumps(receipt, indent=2) + "\n").encode()
+    index.write_bytes(raw)
+    project = tmp_path / "project.json"
+    project.write_bytes(b"{}")
+    with pytest.raises(ValueError, match="project"):
+        resolve_wa_ifd(tmp_path, project)
+    entries = [{"path": index.name, "sha256": hashlib.sha256(raw).hexdigest()}]
+    project.write_bytes(json.dumps({"schema_version": 1, "data_root": "registry", "indices": entries}).encode())
+    installed = profile / "installed-index.json"
+    installed.write_bytes(b"bad")
+    with pytest.raises(ValueError, match="index"):
+        resolve_wa_ifd(tmp_path, project)
+    installed.write_bytes(raw)
+    (profile / "manifest.json").write_bytes(b"{}")
+    with pytest.raises(ValueError, match="manifest"):
+        resolve_wa_ifd(tmp_path, project)
