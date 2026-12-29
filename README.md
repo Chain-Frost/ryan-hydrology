@@ -35,6 +35,13 @@ smaller environment. Ryan Tools installs the `full` profiles.
 
 ## Windows GIS and HDF5
 
+For the [v1.4.0 complete ZIP](https://github.com/Chain-Frost/hydrology-datapack/releases/tag/v1.4.0),
+extract once and pass the extraction directory and its `project.json` to
+`resolve_wa_ifd(root, root / "project.json")`. This selects the embedded 1.2.0
+baseline. `read_wa_curves` verifies the NetCDF bytes before using them.
+Set `WA_IFD_ROOT` to that directory to replay the point and polygon controls.
+The legacy v1.2 inventory remains supported.
+
 Spatial and Datapack features use GIS dependencies. Datapack reads also require
 HDF5 support through `h5py`. For a Windows setup matching CI, run
 `python repo-scripts/ci_gis_bootstrap.py` from the pinned Ryan Tools checkout
