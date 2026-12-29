@@ -13,10 +13,10 @@ dependencies = []
 
 [project.optional-dependencies]
 rainfall = [
-  "ryan-core[units]>=26.12.28.1",
+  "ryan-core>=26.12.28.1",
 ]
 analysis = [
-  "ryan-core[statistics,units]>=26.12.28.1",
+  "ryan-core[statistics]>=26.12.28.1",
   "numpy",
 ]
 dataframe = [

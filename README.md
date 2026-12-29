@@ -10,7 +10,7 @@ Use Python 3.11 or later. The CI runtime matrix covers Python 3.11, 3.13 and 3.1
 python -m pip install ryan-hydrology
 ```
 
-See [release 26.12.28.1 on PyPI](https://pypi.org/project/ryan-hydrology/26.12.28.1/) for release files and metadata.
+See [Ryan Hydrology on PyPI](https://pypi.org/project/ryan-hydrology/) for release files and metadata.
 
 ```python
 from ryan_hydrology.functions.hydrology.event_frequency import aep_from_one_in_x
@@ -58,7 +58,8 @@ smaller environment. Ryan Tools installs the `full` profiles.
 
 For workflows that previously relied on NumPy and Ryan Core being installed
 by default, install `ryan-hydrology[analysis]`. Reading a BoM CSV does not
-require any extra. The nested storm, rainfall loss and point qualification
+require any extra. Features that use Ryan Core install Pint for unit conversion.
+The nested storm, rainfall loss and point qualification
 workflows use the same parser. Model-specific result review and export
 adapters belong in downstream applications.
 
@@ -94,14 +95,15 @@ capability, nested-storm and preflight checks before changing the approved wheel
 
 Put the selected wheel and its Python dependencies for your platform and
 Python version in `wheelhouse`. Provision any native or separately managed
-requirements for the features you use.
+requirements for the features you use. For BoM CSV reading, include a
+wheel containing `ryan_hydrology.bom_ifd` and run the import check below.
 
 ```console
-python -m pip install --no-index --find-links ./wheelhouse "ryan-hydrology==26.12.28.1"
+python -m pip install --no-index --find-links ./wheelhouse ryan-hydrology
+python -I -c "from ryan_hydrology.bom_ifd import read_bom_ifd_csv"
 ```
 
-Add an extra inside the package requirement when needed, for example
-`ryan-hydrology[full]==26.12.28.1`.
+Use `"ryan-hydrology[full]"` in the install command to include all extras.
 
 ## API and development
 

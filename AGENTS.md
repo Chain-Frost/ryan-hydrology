@@ -4,6 +4,7 @@
 
 - Keep the base wheel dependency-free. Own the BoM design rainfall reader in `ryan_hydrology.bom_ifd`.
   Test it without third-party packages and keep model-specific adapters in their downstream repositories.
+  Ryan Core provides Pint for unit conversion. Keep Ryan Core in optional features only.
 
 - Preserve method applicability, AEP conventions, numerical tolerances, rainfall provenance and table references.
 - Keep external datasets in Hydrology Datapack. Add synthetic or reviewed test inputs and retain source attribution.
