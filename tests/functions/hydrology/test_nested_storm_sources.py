@@ -34,6 +34,14 @@ class _Response:
         }
 
     def layer(self, name: str, required: bool = False) -> dict[str, Any] | None:
+        if name == "ARFParams":
+            return {"Zone": "East Coast North"}
+        if name == "PointTP":
+            return {"Region": "East Coast (North)", "url": "https://example.test/point.zip"}
+        if name == "ArealTP":
+            return {"url": "https://example.test/areal.zip"}
+        if name == "RiverRegion":
+            return {"Region": ["River region"]}
         if name == "Preburst50":
             return {"index": [60], "columns": [1, 2], "data": [[0.1, 0.2]]}
         if required:
@@ -56,8 +64,11 @@ def test_arr_source_without_ensemble_patterns() -> None:
     future = curve_from_arr_response(response, "1%", source="site", climate=(2050, "SSP2"), arf_override=1)
     assert current.anchors[1].point_depth_mm == 40
     assert current.ifd_baseline_year == 2030
+    assert current.climate_input_adjusted is True
+    assert current.region_labels == (("ARFParams.Zone", "East Coast North"), ("PointTP.Region", "East Coast (North)"))
     assert future.anchors[1].point_depth_mm == 20
     assert future.ifd_baseline_year == 1990
+    assert future.climate_input_adjusted is False
     assert future.source_arf_override == 1
     assert future.anchors[0].rainfall_factor == 1.2
     assert future.anchors[-1].rainfall_factor == pytest.approx(1.5)
@@ -353,6 +364,10 @@ def test_bom_csv_reader_round_trip_depth_and_intensity(tmp_path: Path, *, intens
     curve = curve_from_bom_file(path, "1 in 200", area_km2=5, arf_override=1)
     assert [anchor.point_depth_mm for anchor in curve.anchors] == [12, 36]
     assert curve.aep == "1 in 200"
+    assert curve.provider == "BoM"
+    assert curve.original_unit == ("mm/h" if intensity else "mm")
+    assert curve.source_sha256 == hashlib.sha256(original).hexdigest()
+    assert curve.location is None
     assert curve.area_km2 == 5
     assert curve.source_arf_override == 1
     assert generate_storm(curve, 60, timestep_min=5).burst_total_mm == pytest.approx(36)
