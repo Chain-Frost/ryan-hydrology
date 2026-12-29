@@ -13,6 +13,12 @@ The project owner approved retaining the cited equations, transformed numerical 
 
 ## Rainfall attribution
 
+The BoM Design Rainfall CSV reader and synthetic parser tests were transferred
+from [Chain-Frost/pyrorb at 63c2496](https://github.com/Chain-Frost/pyrorb/tree/63c2496f844b3bd8170a5511b3073f74221448a4)
+under the same [Sustainable Use License 1.0](LICENSE). The source files were
+`src/pyrorb/bom_ifd.py` and `tests/test_bom_ifd.py`. The transfer excludes
+model-specific Monte Carlo conversions and source rainfall datasets.
+
 The Bathurst regression fixture in `tests/fixtures/rainfall-inputs/bathurst-worked-example.json` transcribes values from the Commonwealth of Australia, Bureau of Meteorology [ARR87 IFD worked example](https://www.bom.gov.au/water/designRainfalls/ifd-arr87/howtoIFDTool.shtml). The fixture records [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The fixture reformats the published values as JSON and adds an independently calculated rainfall depth.
 
 Generated products using 2016 IFD material retain the ARR Data Hub reference and credit the Commonwealth of Australia, Bureau of Meteorology (2016), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Hydrology Datapack source data and the AATOC workbook receipt and regression are outside this package.
