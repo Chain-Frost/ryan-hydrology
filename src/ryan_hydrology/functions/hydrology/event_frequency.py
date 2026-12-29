@@ -21,6 +21,27 @@ def _positive(value: object) -> float:
     return value
 
 
+def _aep_value(value: object, *, upper: int, unit: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (float, int)) or not 0 <= value <= upper:
+        msg = f"AEP {unit} must be a finite number between 0 and {upper}"
+        raise ValueError(msg)
+    return value
+
+
+def aep_fraction_to_percent(aep_fraction: float) -> float:
+    """Express an annual probability fraction in [0, 1] as percent in [0, 100]."""
+    return 100.0 * _aep_value(aep_fraction, upper=1, unit="fraction")
+
+
+def aep_percent_to_fraction(aep_percent: float) -> float:
+    """Express an annual probability percent in [0, 100] as a fraction in [0, 1]."""
+    fraction = _aep_value(aep_percent, upper=100, unit="percent") / 100.0
+    if fraction == 0 and aep_percent > 0:
+        msg = "Positive AEP percent is too small to express as a nonzero float fraction"
+        raise ValueError(msg)
+    return fraction
+
+
 def aep_from_one_in_x(x: float) -> float:
     """Convert an annual 1 in X denominator to AEP percent.
 
