@@ -44,6 +44,8 @@ def test_refuse_corruption(tmp_path: Path) -> None:
 def test_published() -> None:
     root = os.getenv("WA_IFD_ROOT")
     if not root:
+        if os.environ.get("RYAN_REQUIRE_WA_IFD") == "1":
+            pytest.fail("Supply WA_IFD_ROOT for the requested published rainfall replay")
         pytest.skip("Supply the extracted complete ZIP or legacy v1.2 directory")
     folder = Path(root)
     project = folder / "project.json"
