@@ -58,3 +58,17 @@ installation and copy the shared `typings` directory to the repository root.
 ```console
 pyright --project ci/pyrightconfig.json
 ```
+
+## Published WA rainfall acceptance profile
+
+In a disposable environment with the installed full wheel, set `WA_IFD_ROOT` to the extracted
+complete Datapack ZIP or the supported legacy directory. Run in a fresh PowerShell process.
+
+```powershell
+$env:RYAN_REQUIRE_WA_IFD = '1'
+python -I -m pytest -q -rs tests/functions/hydrology/test_datapack_ifd.py::test_published --junitxml=wa-ifd.xml
+```
+
+Require one pass and no skips. Retain the Datapack release, asset digest, installed wheel version
+and XML. The reader verifies the grid checksum before checking the point and polygon references.
+Keep the synthetic packing and corruption checks in the ordinary CI suite.
