@@ -18,6 +18,9 @@ from ryan_hydrology.functions.hydrology.event_frequency import aep_from_one_in_x
 assert aep_from_one_in_x(100) == 1.0
 ```
 
+See [AEP conventions and FFA Toolkit exchange](docs/ffa-comparison.md) for explicit
+fraction and percent conversions. Install `ryan-hydrology[analysis]` for the regional comparison example.
+
 ## Read a BoM design rainfall CSV
 
 The reader in this source revision works offline with the Python standard
