@@ -5,6 +5,7 @@ from decimal import Decimal
 
 from pyrorb.arr_result_summary import DeterministicSummary, select_engineering_design
 from pyrorb.tuflow_rainfall import PreparedRainfallBoundary, build_prepared_tuflow_rainfall
+from ryan_core.functions.csv_safety import safe_cell
 
 from .nested_storms import StormResult
 from .storm_robustness import StormPeak, StormReview, review_storms
@@ -62,17 +63,30 @@ def build_gross_boundary(storms: Mapping[str, StormResult]) -> PreparedRainfallB
     through its shortest float string. PyRORB adds any required boundary tail.
     This adapter never pads, resamples or applies rainfall losses.
     """
-    clocks = {(storm.timestep_min, len(storm.gross_mm)) for storm in storms.values()}
+    entries = tuple(storms.items())
+    clocks = {(storm.timestep_min, len(storm.gross_mm)) for _, storm in entries}
     if len(clocks) != 1:
         msg = "Require one or more storms with the same timestep and interval count"
         raise ValueError(msg)
     step, count = clocks.pop()
-    if type(step) is not int or step <= 0:
-        msg = "Expected a positive integer timestep in minutes"
-        raise ValueError(msg)
+    for name, storm in entries:
+        if safe_cell(name) != name:
+            msg = "Formula-like rainfall column names are unsafe for CSV"
+            raise ValueError(msg)
+        if (
+            type(storm.timestep_min) is not int
+            or step <= 0
+            or type(storm.duration_min) is not int
+            or storm.duration_min <= 0
+            or type(storm.preburst_intervals) is not int
+            or storm.preburst_intervals < 0
+            or (count - storm.preburst_intervals) * step != storm.duration_min
+        ):
+            msg = f"Inconsistent burst duration, timestep or preburst interval count for {name!r}"
+            raise ValueError(msg)
     return build_prepared_tuflow_rainfall(
         kind="gross",
-        columns=tuple(storms),
+        columns=tuple(name for name, _ in entries),
         time_edges_seconds=tuple(i * step * 60 for i in range(count + 1)),
-        depths_mm=tuple(tuple(Decimal(str(depth)) for depth in storm.gross_mm) for storm in storms.values()),
+        depths_mm=tuple(tuple(Decimal(str(depth)) for depth in storm.gross_mm) for _, storm in entries),
     )

@@ -113,3 +113,24 @@ def test_gross_stepped_boundary(tmp_path: Path) -> None:
         build_gross_boundary({"A": front, "B": replace(back, timestep_min=2)})
     with pytest.raises(ValueError, match="same timestep"):
         build_gross_boundary({"A": front, "B": generate_storm(curve, 2)})
+
+
+def test_gross_boundary_reconciles_burst_clock_and_protects_headers() -> None:
+    curve = RainfallCurve("1%", "synthetic", (DepthAnchor(1, 4), DepthAnchor(2, 6), DepthAnchor(4, 8)))
+    storm = generate_storm(curve, 4)
+    for name in ("=1+2", "+sum(A1)", "-2", "@input"):
+        with pytest.raises(ValueError, match="unsafe"):
+            build_gross_boundary({name: storm})
+    for invalid in (
+        replace(storm, duration_min=15),
+        replace(storm, preburst_intervals=-1, duration_min=5),
+        replace(storm, preburst_intervals=1),
+        replace(storm, timestep_min=True),
+        replace(storm, preburst_intervals=False),
+    ):
+        with pytest.raises(ValueError, match="Inconsistent"):
+            build_gross_boundary({"A": storm, "B": invalid})
+    complete = replace(storm, gross_mm=(2.0, *storm.gross_mm), preburst_intervals=1, preburst_mm=2.0)
+    boundary = build_gross_boundary({"A": complete})
+    assert boundary.time_edges_seconds[-1] == 300
+    assert boundary.totals_mm == (Decimal(10),)
