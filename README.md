@@ -2,6 +2,10 @@
 
 Regional flood estimation, rainfall inputs, design storms, catchment characterisation and closure calculations.
 
+[Install](#install-from-pypi) · [Examples](#convert-an-annual-event-frequency) ·
+[Extras](#optional-features) · [Offline install](#install-offline) ·
+[Validation and related projects](#validation-and-related-projects)
+
 ## Install from PyPI
 
 Use Python 3.11 or later. The CI runtime matrix covers Python 3.11, 3.13 and 3.15.
@@ -10,22 +14,33 @@ Use Python 3.11 or later. The CI runtime matrix covers Python 3.11, 3.13 and 3.1
 python -m pip install ryan-hydrology
 ```
 
-See [Ryan Hydrology on PyPI](https://pypi.org/project/ryan-hydrology/) for release files and metadata.
+See [ryan-hydrology on PyPI](https://pypi.org/project/ryan-hydrology/) for release files and metadata.
+
+## Convert an annual event frequency
 
 ```python
-from ryan_hydrology.functions.hydrology.event_frequency import aep_from_one_in_x
+from ryan_hydrology.functions.hydrology.event_frequency import (
+    aep_from_one_in_x,
+    aep_percent_to_fraction,
+)
 
-assert aep_from_one_in_x(100) == 1.0
+aep_percent = aep_from_one_in_x(100)
+aep_fraction = aep_percent_to_fraction(aep_percent)
+print(aep_percent, aep_fraction)  # 1.0 0.01
 ```
+
+Use this conversion for an annual 1-in-X label. Keep the source label and
+frequency basis with the converted value. A partial-series ARI or EY input
+has a different conversion.
 
 See [AEP conventions and FFA Toolkit exchange](docs/ffa-comparison.md) for explicit
 fraction and percent conversions. Install `ryan-hydrology[analysis]` for the regional comparison example.
 
 ## Read a BoM design rainfall CSV
 
-The reader in this source revision works offline with the Python standard
-library. Install the base wheel from this revision or a release containing
-`ryan_hydrology.bom_ifd`. Earlier releases such as 26.12.28.1 predate this API.
+The reader works offline with the Python standard library. Use a wheel
+containing `ryan_hydrology.bom_ifd`. The offline install section includes an
+import check for this API.
 
 ```python
 from pathlib import Path
@@ -33,7 +48,7 @@ from pathlib import Path
 from ryan_hydrology.bom_ifd import read_bom_ifd_csv
 
 table = read_bom_ifd_csv(Path("design.csv"))
-event = table.probability("1% AEP")
+event = table.probability("1%")
 depth_mm = table.depth_mm_at(30, event, convert_intensity=True)
 ```
 
@@ -152,9 +167,19 @@ python -I -c "from ryan_hydrology.bom_ifd import read_bom_ifd_csv"
 
 Use `"ryan-hydrology[full]"` in the install command to include all extras.
 
-## API and development
+## Validation and related projects
 
-This repository owns reusable hydrology calculations. Keep external datasets in Hydrology Datapack. The [source API](src/ryan_hydrology/functions/hydrology/event_frequency.py) uses the `ryan_hydrology` namespace.
+Review each method's region, input units and applicability before using an
+estimate. For the WA point and polygon controls, run the
+[Datapack acceptance profile](AGENTS.md#published-wa-rainfall-acceptance-profile)
+with the selected grid and retain its checksum.
+
+[Hydrology Datapack](https://github.com/Chain-Frost/hydrology-datapack) provides
+versioned rainfall datasets. [PMP Toolkit](https://github.com/Chain-Frost/pmp-toolkit)
+handles probable maximum precipitation assessment. [FFA Toolkit](https://github.com/Chain-Frost/ffa-toolkit)
+fits at-site flood-frequency models. Use the [exchange guide](docs/ffa-comparison.md)
+to compare at-site estimates with regional results.
+
 [Ryan Tools](https://github.com/Chain-Frost/ryan-tools) owns full workflows, scripts, MCP integration and
 legacy import compatibility. See the [compatibility map](https://github.com/Chain-Frost/ryan-tools/blob/main/repo-scripts/migration/compatibility-map.tsv)
 for existing imports and their owners.
