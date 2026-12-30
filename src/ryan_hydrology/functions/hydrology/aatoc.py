@@ -26,6 +26,7 @@ class FrequencyDuration:
     provenance: str
 
     def __post_init__(self) -> None:
+        """Check frequency, duration and provenance before integration."""
         if not isfinite(self.frequency) or self.frequency < 0:
             msg = "Frequency must be finite and nonnegative"
             raise ValueError(msg)
@@ -61,18 +62,22 @@ class AnnualisationResult:
 
     @property
     def complete(self) -> bool:
+        """Indicate whether both integration tails are covered."""
         return self.rare_tail_covered and self.frequent_tail_covered
 
     @property
     def integrated_hours_per_year(self) -> float:
+        """Sum the available contributions in hours per year."""
         return fsum(part.hours_per_year for part in self.contributions)
 
     @property
     def integration_units(self) -> str:
+        """Identify the coordinate units used for integration."""
         return "fractional AEP" if self.basis == "annual_maximum_aep" else "events/year"
 
     @property
     def estimate_label(self) -> str:
+        """Distinguish annual-maximum from additive event expectations."""
         if self.basis == "annual_maximum_aep":
             return "Annual-maximum event closure expectation"
         return "Additive annual event closure expectation"
@@ -137,15 +142,56 @@ def annualise_closure(
     frequent_zero_cutoff: float | None,
     method_provenance: str,
 ) -> AnnualisationResult:
-    """Integrate a piecewise-linear duration curve in the chosen coordinate.
+    """Integrate closure durations across an explicit frequency coordinate.
 
-    Rare-tail hours at coordinate zero are explicit (e.g. last rare-event
-    duration for constant continuation). None leaves an uncovered rare tail.
-    Frequent cutoff is in INTEGRATION units, not input AEP units after Poisson
-    conversion. Duration decreases linearly to zero there and is assumed zero
-    beyond. None leaves the frequent tail uncovered unless AEP reaches one.
-    No monotonicity adjustment, unobserved tail default or overlapping-event
-    correction is imposed. Nonmonotonic observed durations remain visible.
+    Parameters
+    ----------
+    points : sequence of FrequencyDuration
+        At least one point with nonnegative closure hours and event provenance.
+        Frequencies must be distinct after transformation. Input order may vary.
+    basis : {'annual_maximum_aep', 'event_rate', 'poisson_aep'}
+        Fractional annual-maximum AEP in [0, 1], nonnegative events/year, or
+        fractional AEP in [0, 1) converted to events/year using -log(1 - AEP).
+    rare_tail_hours : float or None
+        Closure hours at coordinate zero. Use None to leave the rare tail
+        uncovered unless an observed point already lies at zero.
+    frequent_zero_cutoff : float or None
+        Coordinate where closure duration reaches zero and remains zero. Use
+        fractional AEP for annual maxima and events/year for both rate bases.
+        Use None to leave this tail uncovered unless annual-maximum AEP reaches 1.
+    method_provenance : str
+        Nonblank reference identifying the method and tail assumptions.
+
+    Returns
+    -------
+    AnnualisationResult
+        Sorted points, trapezoidal contributions in hours/year and tail coverage.
+        Inspect complete before interpreting the integral as a full estimate.
+
+    Raises
+    ------
+    ValueError
+        Invalid frequency basis, duplicate coordinates, missing points or
+        provenance, incompatible tail endpoints, or nonfinite contributions.
+
+    Notes
+    -----
+    Adjacent observations and explicit tail endpoints are joined linearly.
+    Nonmonotonic closure durations are retained. An annual-maximum integral
+    describes one annual-maximum event. A rate integral estimates additive
+    event closure hours. It represents unique closure hours only when events
+    do not overlap. Poisson conversion assumes independent exceedances.
+
+    Examples
+    --------
+    >>> from ryan_hydrology.functions.hydrology.aatoc import FrequencyDuration, annualise_closure
+    >>> points = [FrequencyDuration(1.0, 2.0, "synthetic event")]
+    >>> result = annualise_closure(
+    ...     points, basis="event_rate", rare_tail_hours=2.0,
+    ...     frequent_zero_cutoff=3.0, method_provenance="synthetic tails"
+    ... )
+    >>> result.complete, result.integrated_hours_per_year
+    (True, 4.0)
     """
     if basis not in ("annual_maximum_aep", "event_rate", "poisson_aep") or not method_provenance.strip():
         msg = "Explicit frequency basis and method provenance are required"

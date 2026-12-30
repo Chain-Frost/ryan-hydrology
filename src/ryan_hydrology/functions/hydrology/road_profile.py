@@ -8,7 +8,17 @@ from numpy.typing import NDArray
 
 @dataclass(frozen=True, slots=True)
 class RoadSag:
-    """Inclusive zero-based station indices of a locally low plateau."""
+    """Describe a low plateau along the sampled road crest.
+
+    Attributes
+    ----------
+    first_station, last_station : int
+        Inclusive zero-based sample indices in increasing chainage order.
+    elevation_m : float
+        Plateau level in metres on the input datum.
+    left_rise_m, right_rise_m : float
+        Height above the plateau at the preceding and following samples, in metres.
+    """
 
     first_station: int
     last_station: int
@@ -22,8 +32,8 @@ def road_sags(elevations_m: NDArray[np.float64]) -> tuple[RoadSag, ...]:
 
     Parameters
     ----------
-    elevations_m
-        One-dimensional crest elevations in increasing chainage order. NaN
+    elevations_m : numpy.ndarray
+        One-dimensional crest elevations in metres in increasing chainage order. NaN
         breaks the profile into independent runs. Each exactly level plateau
         must be lower than the immediately preceding and following stations.
 
@@ -34,10 +44,19 @@ def road_sags(elevations_m: NDArray[np.float64]) -> tuple[RoadSag, ...]:
         The rises are elevations above the low point at the first stations
         outside its plateau. Endpoints and NoData edges have no two-sided sag.
 
+    Raises
+    ------
+    ValueError
+        If the profile is not one-dimensional or contains infinity.
+
     Examples
     --------
     A level low at indices 1 and 2 in [8, 6, 6, 9] has rises 2 m and 3 m.
-    These are sampled candidates for engineering review.
+    >>> import numpy as np
+    >>> from ryan_hydrology.functions.hydrology.road_profile import road_sags
+    >>> sag, = road_sags(np.array([8., 6., 6., 9.]))
+    >>> sag.first_station, sag.last_station, sag.left_rise_m, sag.right_rise_m
+    (1, 2, 2.0, 3.0)
     """
     if elevations_m.ndim != 1 or np.any(np.isinf(elevations_m)):
         msg = "Expected a one-dimensional profile of finite elevations or NaN"
