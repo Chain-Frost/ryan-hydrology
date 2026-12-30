@@ -51,6 +51,14 @@ parser = ArgumentParser(description=__doc__)
 parser.add_argument("--full", action="store_true", help="Run recipes requiring optional features")
 args = parser.parse_args()
 
+if args.full:
+    from ryan_hydrology.functions.hydrology import rainfall_inputs
+    from ryan_hydrology.functions.hydrology.rainfall_inputs import qualification
+
+    if any(getattr(rainfall_inputs, name) is not getattr(qualification, name) for name in rainfall_inputs.__all__):
+        message = "Rainfall inputs facade must preserve the original function and type objects"
+        raise SystemExit(message)
+
 catalogue_path = files("ryan_hydrology").joinpath("capabilities.json")
 recipes = cast("list[Recipe]", json.loads(catalogue_path.read_text(encoding="utf-8")))
 if not recipes or len(recipes) != len({recipe["id"] for recipe in recipes}):

@@ -27,6 +27,7 @@ class Location:
     geometry_sha256: str | None = None
 
     def __post_init__(self) -> None:
+        """Validate geographic degrees, datum, sampling role and geometry identity."""
         if (
             type(self.latitude) not in (int, float)
             or type(self.longitude) not in (int, float)
@@ -78,6 +79,7 @@ class Receipt:
     location_verified: bool
 
     def __post_init__(self) -> None:
+        """Validate required provenance fields, source digest and date order."""
         for field in (
             self.dataset,
             self.source_key,
@@ -144,11 +146,44 @@ def verify_receipts(
     max_age_days: int,
     reference_only: bool = False,
 ) -> tuple[Receipt, ...]:
-    """Check ancillary dataset availability, versions, location and raw integrity.
+    """Check ancillary rainfall data receipts and retained source files.
 
-    required maps dataset to (source_key, data_version, provider_version, units). This does not parse
-    losses, TPs, climate factors, etc., or approve their engineering application.
-    Accept registered same-scale aliases while retaining the original receipt label.
+    Parameters
+    ----------
+    sources : sequence of tuple of Receipt and pathlib.Path
+        Operator-attested receipts paired with their retained local files.
+        Each dataset may appear once.
+    required : mapping of str to tuple of str
+        Each required dataset name maps to its exact source key, data
+        version, provider version and unit, in that order. Known
+        same-scale unit aliases are accepted.
+    location : Location
+        Expected sampling point or catchment, including datum, role and
+        geometry fingerprint where applicable.
+    as_of : datetime.date
+        Review date used to check receipt dates and source age.
+    max_age_days : int
+        Nonnegative maximum age in days since retrieval.
+    reference_only : bool, optional
+        Permit old or undated retrievals and unverified sampling locations
+        for reference replay. Location identity and raw integrity still
+        have to match.
+
+    Returns
+    -------
+    tuple of Receipt
+        All supplied receipts sorted by dataset name with source unit labels
+        preserved. The checks cover declared provenance and file integrity.
+        Review the dataset contents and their engineering application separately.
+
+    Raises
+    ------
+    ValueError
+        Required receipts are missing, metadata disagree, datasets are
+        duplicated, freshness review fails, or source bytes are empty or
+        differ from the recorded SHA-256 digest.
+    OSError
+        A retained source file cannot be read.
     """
     receipts: dict[str, Receipt] = {}
     for receipt, path in sources:
@@ -182,6 +217,7 @@ class Event:
     frequency_kind: Literal["AEP_percent", "ARI_year", "EY"]
 
     def __post_init__(self) -> None:
+        """Validate positive duration and frequency in the declared convention."""
         if type(self.duration_min) is not int or self.duration_min <= 0:
             msg = "Duration must be a positive integer in minutes"
             raise ValueError(msg)
@@ -211,6 +247,7 @@ class IFDContext:
     location: Location
 
     def __post_init__(self) -> None:  # noqa: C901 - retain the benchmarked validation and calculation order
+        """Enforce product-specific rules on the declared climate and spatial basis."""
         if self.product not in ("ARR1987", "BoM2016", "ARR_current"):
             msg = "Unknown IFD product"
             raise ValueError(msg)
@@ -251,7 +288,41 @@ class IFDContext:
 
 
 def check_adjustments(context: IFDContext, *, apply_climate: bool, apply_arf: bool) -> None:
-    """Guard only; no climate or ARF calculation and no implied applicability."""
+    """Check declared rainfall adjustment state before further processing.
+
+    Parameters
+    ----------
+    context : IFDContext
+        Declared rainfall product, climate adjustment status and spatial basis.
+    apply_climate : bool
+        Whether the downstream procedure proposes a climate adjustment.
+    apply_arf : bool
+        Whether the downstream procedure proposes an areal reduction factor.
+
+    Raises
+    ------
+    ValueError
+        An adjustment was requested for ARR1987 input, or the requested
+        adjustment has already been applied according to the context.
+
+    Notes
+    -----
+    Apply method-specific eligibility checks before computing any adjustment.
+
+    Examples
+    --------
+    >>> from ryan_hydrology.functions.hydrology.rainfall_inputs import IFDContext, Location, check_adjustments
+    >>> point = Location(-30, 120, "EPSG:4283", "point")
+    >>> context = IFDContext("BoM2016", "example", "2016", "synthetic", "mm",
+    ...     "1961-1990", False, "point", point)
+    >>> check_adjustments(context, apply_climate=True, apply_arf=False)
+    >>> adjusted = IFDContext("ARR_current", "example", "2026", "synthetic", "mm",
+    ...     "2050", True, "point", point)
+    >>> check_adjustments(adjusted, apply_climate=True, apply_arf=False)
+    Traceback (most recent call last):
+        ...
+    ValueError: Duplicate climate adjustment
+    """
     if context.product == "ARR1987" and (apply_climate or apply_arf):
         msg = "Do not modify legacy method inputs"
         raise ValueError(msg)
@@ -265,11 +336,14 @@ def check_adjustments(context: IFDContext, *, apply_climate: bool, apply_arf: bo
 
 @dataclass(frozen=True)
 class IFDRow:
+    """One exact event cell with its original rainfall value and unit."""
+
     event: Event
     value: float
     unit: Literal["mm", "mm/h"]
 
     def __post_init__(self) -> None:
+        """Require positive finite depth in mm or intensity in mm/h."""
         if self.unit not in ("mm", "mm/h"):
             msg = "IFD value must explicitly be depth mm or intensity mm/h"
             raise ValueError(msg)
@@ -279,10 +353,12 @@ class IFDRow:
 
     @property
     def depth_mm(self) -> float:
+        """Depth in millimetres over the event duration."""
         return self.value if self.unit == "mm" else self.value * (self.event.duration_min / 60)
 
     @property
     def intensity_mm_per_hour(self) -> float:
+        """Mean intensity in millimetres per hour over the event duration."""
         return self.depth_mm * (60 / self.event.duration_min)
 
 
@@ -341,11 +417,84 @@ def normalize_ifd(  # noqa: C901 - retain the benchmarked validation and calcula
     max_age_days: int,
     reference_only: bool = False,
 ) -> IFDResult:
-    """Check declared upstream rows and select exact requested events.
+    """Qualify rainfall rows and extract the requested exact event cells.
 
-    Generic handoff for existing BoM CSV/grid, legacy or ARR readers. Caller
-    must obtain rows from the receipt bytes and verify provider metadata; hash
-    alone cannot authenticate a source or establish the accuracy of a parser.
+    Parameters
+    ----------
+    rows : iterable of IFDRow
+        Rows parsed from the retained source. Each has a duration in
+        minutes, a frequency and its convention, and rainfall in the
+        declared source unit (mm or mm/h).
+    receipt : Receipt
+        IFD source receipt, with declared dataset identity, units, sampling
+        location and raw SHA-256 digest.
+    raw_path : pathlib.Path
+        Local file from which the caller obtained the rows.
+    actual : IFDContext
+        Product, version, unit, climate and spatial basis, and sampling
+        location of the source rainfall.
+    required : IFDContext
+        Exact context required by the downstream method.
+    events : sequence of Event
+        Nonempty, unique event cells to extract in the requested order.
+        ARR1987 uses ARI in years. Other supported products use AEP percent
+        or exceedances per year.
+    as_of : datetime.date
+        Review date used to check receipt dates and source age.
+    max_age_days : int
+        Nonnegative maximum age in days since retrieval.
+    reference_only : bool, optional
+        Permit stale or undated retrievals and unverified sampling locations
+        for reference replay while still requiring metadata and byte checks.
+
+    Returns
+    -------
+    IFDResult
+        Original source rows in requested event order, with receipt and
+        review settings. Rows expose depth in mm and duration-mean intensity
+        in mm/h. Use the result manifest to record the qualification status.
+
+    Raises
+    ------
+    ValueError
+        The context or receipt fails qualification, the source is empty, or
+        events are missing, duplicated or use incompatible units or semantics.
+    OSError
+        The retained source file cannot be read.
+
+    Notes
+    -----
+    Exact matching uses the duration, frequency value and frequency
+    convention together. The caller verifies provider metadata and parses
+    the bytes identified by the receipt. A matching digest establishes file
+    identity against the receipt.
+
+    Examples
+    --------
+    >>> from datetime import date
+    >>> from hashlib import sha256
+    >>> from pathlib import Path
+    >>> from tempfile import TemporaryDirectory
+    >>> from ryan_hydrology.functions.hydrology.rainfall_inputs import (
+    ...     Event, IFDContext, IFDRow, Location, Receipt, normalize_ifd,
+    ... )
+    >>> point = Location(-30, 120, "EPSG:4283", "point")
+    >>> context = IFDContext("BoM2016", "example", "2016", "synthetic", "mm",
+    ...     "1961-1990", False, "point", point)
+    >>> day = date(2026, 1, 1)
+    >>> raw = b"30,1,24"
+    >>> receipt = Receipt("IFD", "example", "2016", "synthetic", "https://example.invalid",
+    ...     "synthetic", point, day, day, sha256(raw).hexdigest(), "example parser",
+    ...     ("Synthetic point depth in mm",), "mm", True)
+    >>> with TemporaryDirectory() as directory:
+    ...     path = Path(directory) / "synthetic-ifd.csv"
+    ...     _ = path.write_bytes(raw)
+    ...     minutes, aep, depth = map(int, path.read_text(encoding="utf-8").split(","))
+    ...     event = Event(minutes, aep, "AEP_percent")
+    ...     result = normalize_ifd([IFDRow(event, depth, "mm")], receipt, path,
+    ...         actual=context, required=context, events=[event], as_of=day, max_age_days=0)
+    ...     result.rows[0].depth_mm, result.rows[0].intensity_mm_per_hour
+    (24, 48.0)
     """
     if actual != required:
         msg = "Required IFD source/version/location/basis differs from supplied input"
@@ -410,11 +559,49 @@ def read_arr_bom_point(
     max_age_days: int,
     reference_only: bool = False,
 ) -> IFDResult:
-    """Read retained ARR BoM2016 point JSON via Ryan Tools #351, never fetch.
+    """Read native BoM2016 point depths from retained ARR Data Hub JSON.
 
-    Exact source metadata verified for 2026v1. The JSON lacks baseline, units
-    and scalar datum. Caller must retain companion provider metadata and
-    explicitly document the assumed datum; no spatial equivalence asserted.
+    Parameters
+    ----------
+    raw_path : pathlib.Path
+        Local ARR Data Hub JSON response with the native BoM IFD depths layer.
+    receipt : Receipt
+        IFD receipt for the exact response bytes and declared point sample.
+    required : IFDContext
+        Native BoM2016 depth in mm from the `AllIFDDatasets/BoM IFD Depths`
+        layer (data version 2016, provider version 2026v1, nominal 1961-1990
+        baseline). The sampling role must be point or centroid and the
+        sampling datum must be GDA94 or WGS84.
+    events : sequence of Event
+        Exact cells in minutes and AEP percent, returned in requested order.
+    as_of : datetime.date
+        Review date used to check receipt dates and source age.
+    max_age_days : int
+        Nonnegative maximum age in days since retrieval.
+    reference_only : bool, optional
+        Permit stale or undated retrievals and unverified sampling locations
+        for reference replay while still requiring metadata and byte checks.
+
+    Returns
+    -------
+    IFDResult
+        Qualified point rainfall rows in mm with the original receipt.
+
+    Raises
+    ------
+    ValueError
+        Unsupported context, invalid JSON or response data, failed receipt
+        verification, or missing or duplicated event cells.
+    RuntimeError
+        The compatible point rainfall reader cannot be imported.
+    OSError
+        The retained response file cannot be read.
+
+    Notes
+    -----
+    Processing uses local files. Retain provider metadata for the declared
+    climate baseline and units, and record the datum assumption for the
+    scalar coordinates. Review spatial applicability separately.
     """
     if (
         required.product,

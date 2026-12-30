@@ -52,8 +52,8 @@ addopts = "--import-mode=importlib --strict-markers -rs"
 markers = ["slow: optional longer-running integration checks"]
 
 [tool.scientific-docstrings]
-minimum-contracts = 102
-minimum-examples = 38
+minimum-contracts = 109
+minimum-examples = 43
 modules = [
   "ryan_hydrology.functions.hydrology.storm_robustness",
   "ryan_hydrology.functions.hydrology.road_profile",
@@ -81,4 +81,7 @@ modules = [
   "ryan_hydrology.functions.hydrology.regional_flow.methods",
   "ryan_hydrology.functions.hydrology.roadway_closure",
   "ryan_hydrology.functions.hydrology.wheatbelt_screening",
+  "ryan_hydrology.bom_ifd",
+  "ryan_hydrology.functions.hydrology.closure_review",
+  "ryan_hydrology.functions.hydrology.rainfall_inputs.qualification",
 ]
