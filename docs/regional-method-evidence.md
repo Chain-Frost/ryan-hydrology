@@ -22,13 +22,13 @@ for check in info.audit.verification:
 
 event = info.frequencies[0]
 assert event.source_ari_years == 2
-assert event.nominal_aep_percent == 50
+assert event.reciprocal_label_percent == 50
 assert event.basis is None
 assert event.aep_percent is None
 ```
 
-A nominal AEP is the reciprocal ARI label expressed as a percentage. Keep
-it alongside the original ARI. For Flavell, the existing comparison
+`reciprocal_label_percent` is 100 divided by the ARI in years. Treat it as
+a display label. Use `aep_percent` for annual exceedance probability. For Flavell, the existing comparison
 convention supplies a partial-series interpretation under a Poisson model.
 For example, 2 years converts to about 39.35% AEP. ARR1987 flood-method
 frequency basis remains unresolved for the supplied source excerpt. Supply
@@ -54,13 +54,18 @@ interpolation within the area nodes. These tabulated inputs and the
 source equation have distinct origins.
 [Main Roads Western Australia, Streamflow Based Methods](https://www.mainroads.wa.gov.au/technical-commercial/technical-library/road-traffic-engineering/drainage-waterways/bridge-waterways/streamflow-based-methods/)
 
+For Kimberley and Mitchell Plateau PRM, the numerical runoff ratios
+come from the study's Appendix 1 (PDF p.37). They still require confirmation
+against Book IV p.19.
+[Thunderbird Baseline Surface Hydrology Study](https://mbsenvironmental.com.au/wp-content/uploads/2023/10/A5-Mine-Site-Development-Envelope-Surface-Hydrology-Study.pdf#page=37)
+
 ## Verification levels
 
 | Level | Evidence |
 | --- | --- |
 | V0 | Experimental. Numerical verification is pending. |
 | V1 | Internal regression or synthetic contract check. |
-| V2 | Analytical solution, independent calculation or numerical invariant. |
+| V2 | Independent analytical solution or numerical calculation. |
 | V3 | Published worked example or qualified external comparator. |
 | V4 | Representative project evidence for an explicit engineering use. |
 

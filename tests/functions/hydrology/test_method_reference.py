@@ -32,7 +32,7 @@ def test_original_ari_is_distinct_from_annual_exceedance_probability() -> None:
     unresolved = historical.frequencies[0]
     partial = current.frequencies[0]
     assert unresolved.source_ari_years == partial.source_ari_years == 2
-    assert unresolved.nominal_aep_percent == partial.nominal_aep_percent == 50
+    assert unresolved.reciprocal_label_percent == partial.reciprocal_label_percent == 50
     assert unresolved.basis is unresolved.aep_percent is None
     assert partial.basis == "partial"
     assert partial.aep_percent == pytest.approx(39.34693402873666, rel=1e-14, abs=0)
@@ -52,7 +52,12 @@ def test_pilbara_factor_and_equation_sources_are_distinct() -> None:
     assert "5.37 m/km exceeds" in published.scope
 
 
-def test_kimberley_runoff_ratio_provenance_remains_secondary() -> None:
-    audit = method_info("ARR1987_KIMBERLEY_PRM").audit
+@pytest.mark.parametrize("identifier", ["ARR1987_KIMBERLEY_PRM", "ARR1987_MITCHELL_PLATEAU_PRM"])
+def test_kimberley_runoff_ratio_provenance_remains_secondary(identifier: str) -> None:
+    audit = method_info(identifier).audit
     assert audit is not None
-    assert any(source.role == "secondary" and "p.19" in source.locator for source in audit.references)
+    (secondary,) = (source for source in audit.references if source.role == "secondary")
+    assert "p.37" in secondary.locator
+    assert "Book IV p.19" in secondary.locator
+    assert secondary.url is not None
+    assert secondary.url.endswith(".pdf#page=37")

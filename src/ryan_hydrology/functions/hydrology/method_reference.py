@@ -92,7 +92,7 @@ class FrequencyAudit:
     """Keep the original ARI and reciprocal label distinct from converted AEP."""
 
     source_ari_years: int
-    nominal_aep_percent: float
+    reciprocal_label_percent: float
     basis: Basis | None
     aep_percent: float | None
 
@@ -136,8 +136,10 @@ def _arr_audit(m: a.Method) -> MethodAudit:
             references.append(
                 Reference(
                     "secondary",
-                    "Thunderbird surface hydrology study, calculation sheet",
-                    "Kimberley runoff coefficient ratios, pending confirmation against Book IV p.19",
+                    "Thunderbird Mineral Sands Project Baseline Surface Hydrology Study",
+                    "Appendix 1, PDF p.37, Rational Method Frequency Factors. Confirm against Book IV p.19.",
+                    "https://mbsenvironmental.com.au/wp-content/uploads/2023/10/"
+                    "A5-Mine-Site-Development-Envelope-Surface-Hydrology-Study.pdf#page=37",
                 )
             )
             defaults.append("Use log-log mainstream-length interpolation for runoff ratios, with no extrapolation.")
