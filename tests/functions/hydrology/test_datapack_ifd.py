@@ -77,21 +77,33 @@ def test_window_edge_ownership() -> None:
             native_window(point)
 
 
-def test_receipts_from_native_grid(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.fixture
+def native_grid(tmp_path: Path) -> Path:
     """Read a real HDF5 file with the production catalogue size and a small populated window."""
     h5py = pytest.importorskip("h5py")
     path = tmp_path / "grid.nc"
     with h5py.File(path, "w") as dataset:
+        dataset.create_dataset("crs", data=0).attrs["epsg_code"] = b"EPSG:4283"
+        dataset.create_dataset("longitude", data=[118.0125]).attrs["units"] = b"degrees_east"
+        dataset.create_dataset("latitude", data=[-22.2625]).attrs["units"] = b"degrees_north"
         status = dataset.create_dataset("acquisition_status", (352, 212), dtype="uint8")
         status[350, 210:212] = 1
         for divisor, count in ((1, 1), (10, 1), (100, 1), (1000, 519)):
             token = f"{divisor:05d}"
             dataset.create_dataset(f"probability_token_divisor_{divisor}", data=[token.encode()] * count)
-            dataset.create_dataset(f"duration_minutes_divisor_{divisor}", data=np.arange(60, 60 + count))
+            durations = dataset.create_dataset(f"duration_minutes_divisor_{divisor}", data=np.arange(60, 60 + count))
+            durations.attrs["units"] = b"minutes"
         grid = dataset.create_dataset("rainfall_depth_divisor_1000", (1, 352, 212), dtype="uint16")
         grid.attrs["_FillValue"] = 65535
         grid.attrs["scale_factor"] = 0.001
+        grid.attrs["units"] = b"mm"
+        grid.attrs["grid_mapping"] = b"crs"
         grid[0, 350, 210:212] = [0, 2000]
+    return path
+
+
+def test_receipts_from_native_grid(native_grid: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = native_grid
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     monkeypatch.setattr(datapack_ifd, "SHA256", digest)
     sites = {"A": Point(118.0125, -22.2625), "B": box(118, -22.275, 118.05, -22.25)}
@@ -114,6 +126,56 @@ def test_receipts_from_native_grid(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     assert b.bands[0].fill == 65535
     assert b.geometry_wkb_sha256 == hashlib.sha256(sites["B"].wkb).hexdigest()
     assert read_wa_curves(path, dict(sites), ("01000",), (60,))["B", "01000"].evidence is None
+
+
+@pytest.mark.parametrize(
+    ("variable", "attribute", "value", "message"),
+    [
+        ("rainfall_depth_divisor_1000", "units", b"mm/h", "depth unit"),
+        ("rainfall_depth_divisor_1000", "units", "cm", "depth unit"),
+        ("rainfall_depth_divisor_1000", "grid_mapping", "other_crs", "grid mapping"),
+        ("duration_minutes_divisor_1000", "units", "seconds", "duration unit"),
+        ("longitude", "units", "degrees_north", "longitude unit"),
+        ("latitude", "units", "m", "latitude unit"),
+        ("crs", "epsg_code", "EPSG:7844", "CRS"),
+    ],
+)
+def test_wa_grid_rejects_contradictory_metadata(
+    native_grid: Path, monkeypatch: pytest.MonkeyPatch, variable: str, attribute: str, value: str | bytes, message: str
+) -> None:
+    h5py = pytest.importorskip("h5py")
+    with h5py.File(native_grid, "r+") as dataset:
+        dataset[variable].attrs[attribute] = value
+    monkeypatch.setattr(datapack_ifd, "SHA256", hashlib.sha256(native_grid.read_bytes()).hexdigest())
+    with pytest.raises(ValueError, match=message):
+        read_wa_curves(native_grid, {"point": Point(118.0125, -22.2625)}, ("01000",), (60,))
+
+
+def test_wa_catalogue_rejects_non_integer_dtype(native_grid: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    h5py = pytest.importorskip("h5py")
+    with h5py.File(native_grid, "r+") as dataset:
+        del dataset["duration_minutes_divisor_1"]
+        dataset.create_dataset("duration_minutes_divisor_1", data=[60.5])
+    monkeypatch.setattr(datapack_ifd, "SHA256", hashlib.sha256(native_grid.read_bytes()).hexdigest())
+    with pytest.raises(ValueError, match="integer minutes"):
+        read_wa_curves(native_grid, {"point": Point(118.0125, -22.2625)}, ("01000",), (60,))
+
+
+@pytest.mark.parametrize(("field", "value"), [("units", "mm/h"), ("crs", "EPSG:28350")])
+def test_legacy_inventory_rejects_contradictory_metadata(tmp_path: Path, field: str, value: str) -> None:
+    entry = {
+        "path": datapack_ifd.RELATIVE,
+        "format": "netcdf",
+        "schema": "bom.ifd.wa.2016.netcdf-v1",
+        "sha256": datapack_ifd.SHA256,
+    }
+    inventory = tmp_path / "datapack-v1.2.json"
+    inventory.write_text(json.dumps({"tag": "v1.2.0", "datasets": {datapack_ifd.RESOURCE: entry}}), encoding="utf-8")
+    assert resolve_wa_ifd(tmp_path, inventory) == tmp_path / datapack_ifd.RELATIVE
+    entry[field] = value
+    inventory.write_text(json.dumps({"tag": "v1.2.0", "datasets": {datapack_ifd.RESOURCE: entry}}), encoding="utf-8")
+    with pytest.raises(ValueError, match="inventory"):
+        resolve_wa_ifd(tmp_path, inventory)
 
 
 def test_complete_project(tmp_path: Path) -> None:

@@ -101,6 +101,9 @@ For the [v1.4.0 complete ZIP](https://github.com/Chain-Frost/hydrology-datapack/
 extract once and pass the extraction directory and its `project.json` to
 `resolve_wa_ifd(root, root / "project.json")`. This selects the embedded 1.2.0
 baseline. `read_wa_curves` verifies the NetCDF bytes before using them.
+It checks supplied labels against the native EPSG:4283 coordinate axes, integer
+minutes and millimetre depth declared by that resource. A conflicting label
+is rejected before rainfall values are decoded.
 Set `WA_IFD_ROOT` to that directory to replay the point and polygon controls.
 The legacy v1.2 inventory remains supported.
 

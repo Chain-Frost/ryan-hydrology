@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from .nested_storms import DepthAnchor, GridEvidence, NativeBand, RainfallCurve
+from .spatial_ifd import GDA94 as _GDA94
 from .spatial_ifd import GridSpec
 from .spatial_ifd_catchments import catchment_weights
 
@@ -43,6 +44,16 @@ WEST = Decimal("112.75")
 NORTH = Decimal("-13.50")
 ROWS = 870
 COLS = 652
+
+
+def _check_label(value: object, accepted: tuple[str, ...], field: str) -> None:
+    """Check a source label when present. The verified schema supplies defaults."""
+    if value is None:
+        return
+    label = value.decode("ascii") if isinstance(value, bytes) else value
+    if not isinstance(label, str) or label not in accepted:
+        msg = f"Invalid WA {field} declaration: {label!r}; expected {' or '.join(accepted)}"
+        raise ValueError(msg)
 
 
 def resolve_wa_ifd(root: Path, inventory: Path) -> Path:
@@ -78,6 +89,8 @@ def resolve_wa_ifd(root: Path, inventory: Path) -> Path:
     ):
         msg = "Wrong WA IFD resource or version"
         raise ValueError(msg)
+    _check_label(entry.get("units"), ("mm",), "inventory depth unit")
+    _check_label(entry.get("crs"), (_GDA94,), "inventory CRS")
     return root / RELATIVE
 
 
@@ -116,12 +129,30 @@ def unpack_weighted_depth(values: NDArray[np.uint16], areas: NDArray[np.float64]
     return float(np.average(values[valid].astype(np.float64) * scale, weights=areas[valid]))
 
 
+def _check_spatial_labels(dataset: Any) -> None:
+    if "crs" in dataset:
+        _check_label(dataset["crs"].attrs.get("epsg_code"), (_GDA94,), "CRS")
+    if "latitude" in dataset:
+        _check_label(dataset["latitude"].attrs.get("units"), ("degrees_north",), "latitude unit")
+    if "longitude" in dataset:
+        _check_label(dataset["longitude"].attrs.get("units"), ("degrees_east",), "longitude unit")
+
+
 def _bands(dataset: Any) -> dict[tuple[str, int], tuple[str, int]]:
     bands: dict[tuple[str, int], tuple[str, int]] = {}
     for divisor in (1, 10, 100, 1000):
         name = f"rainfall_depth_divisor_{divisor}"
+        if name in dataset:
+            attrs = dataset[name].attrs
+            _check_label(attrs.get("units"), ("mm",), "depth unit")
+            _check_label(attrs.get("grid_mapping"), ("crs",), "depth grid mapping")
         tokens = dataset[f"probability_token_divisor_{divisor}"][:]
-        minutes = dataset[f"duration_minutes_divisor_{divisor}"][:]
+        duration_axis = dataset[f"duration_minutes_divisor_{divisor}"]
+        _check_label(duration_axis.attrs.get("units"), ("minutes", "min", "minute"), "duration unit")
+        minutes = duration_axis[:]
+        if minutes.dtype.kind not in ("i", "u") or np.any(minutes <= 0):
+            msg = "WA catalogue durations must be positive integer minutes"
+            raise ValueError(msg)
         for index, (token, duration) in enumerate(zip(tokens, minutes, strict=True)):
             key = (token.decode("ascii"), int(duration))
             if key in bands:
@@ -158,7 +189,9 @@ def read_wa_curves(
 ) -> dict[tuple[str, str], RainfallCurve]:
     """Read exact native events for points or polygons. Verify the file once per batch.
 
-    Tokens are original strings including leading zeroes. Use the source convention
+    Explicit depth, duration and coordinate metadata must match the pinned
+    resource schema. Tokens are original strings including leading zeroes.
+    Use the source convention
     explicitly downstream. A missing contributing cell invalidates the curve.
     Set include_evidence=True to retain the native window, geometry fingerprint,
     positive cell count, weighting basis and band packing in each curve. Index
@@ -175,6 +208,7 @@ def read_wa_curves(
             raise ValueError(msg)
         stream.seek(0)
         with import_module("h5py").File(stream, "r") as dataset:
+            _check_spatial_labels(dataset)
             bands = _bands(dataset)
             for site, geometry in sites.items():
                 rows, cols, areas = native_window(geometry)
