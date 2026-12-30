@@ -118,7 +118,7 @@ jobs:
           wheels=(dist/*.whl)
           python -m pip install "${wheels[0]}[full]" pytest psutil
           python -m pip check
-          python -I ci/smoke.py
+          python -I ci/smoke.py --full
       - name: Verify provider after resolution
         working-directory: .support
         run: python repo-scripts/vendor_pytuflow_wheel.py --installed

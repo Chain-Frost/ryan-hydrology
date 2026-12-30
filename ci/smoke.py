@@ -1,6 +1,7 @@
-"""Check the installed base reader without specialist or model dependencies."""
+"""Check the installed base API and run catalogue recipes for the installed profile."""
 
 import json
+from argparse import ArgumentParser
 from decimal import Decimal
 from importlib import import_module
 from importlib.resources import files
@@ -43,7 +44,12 @@ class Recipe(TypedDict):
     module: str
     function: str
     example: str
+    requires: list[str]
 
+
+parser = ArgumentParser(description=__doc__)
+parser.add_argument("--full", action="store_true", help="Run recipes requiring optional features")
+args = parser.parse_args()
 
 catalogue_path = files("ryan_hydrology").joinpath("capabilities.json")
 recipes = cast("list[Recipe]", json.loads(catalogue_path.read_text(encoding="utf-8")))
@@ -52,6 +58,8 @@ if not recipes or len(recipes) != len({recipe["id"] for recipe in recipes}):
     raise SystemExit(message)
 
 for recipe in recipes:
+    if recipe["requires"] and not args.full:
+        continue
     if not callable(getattr(import_module(recipe["module"]), recipe["function"])):
         message = f"{recipe['id']}: catalogue entry point must be callable"
         raise SystemExit(message)
