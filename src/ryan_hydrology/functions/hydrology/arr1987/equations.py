@@ -1,4 +1,4 @@
-"""WA ARR1987 Book IV §1.4.7, comparison only. No ARI extrapolation or AEP conversion."""
+"""Evaluate screened WA ARR1987 Book IV §1.4.7 methods for comparison."""
 
 from pathlib import Path
 
@@ -119,17 +119,19 @@ def index_flood(review: Review, method: str, ari: int, *, fringe_reference: str 
         equal-area slope S (m/km), historical chart MAR P (mm/year) and clearing
         D (%) where applicable. Use L S in metres.
     method : str
-        Book IV branch ID. method_info gives its equation and physical criteria.
+        Book IV IFM branch identifier. The catalogue describes its physical
+        criteria and calibration sample bounds.
     ari : int
-        Original recurrence interval in years. See method_info(method).aris.
+        Original source recurrence interval in years, one of 2, 5, 10, 20 or 50.
     fringe_reference : str, optional
         Boundary evidence for an adjacent comparison. All other checks remain.
 
     Returns
     -------
     Comparison
-        Peak discharge in m³/s, source event, numerical trace, references and
-        warnings. Comparison only. No automatic adoption or frequency conversion.
+        Peak discharge in m³/s with the original ARI, reference index and event
+        factor, effective inputs, supporting references and warnings.
+        Use for comparison at the source event only.
 
     Raises
     ------
@@ -138,19 +140,41 @@ def index_flood(review: Review, method: str, ari: int, *, fringe_reference: str 
 
     Notes
     -----
-    Book IV §1.4.7. Multiply the regional index by a dimensionless event
-    factor. Q5 anchors Pilbara, Wheatbelt and Albany. Q2 anchors the other
-    implemented branches. Interpolate clearing linearly and area in log-log
+    Multiply the regional index by a dimensionless event factor. The
+    5-year peak anchors Pilbara, Wheatbelt and Albany. The 2-year peak anchors
+    the other implemented branches. Interpolate clearing linearly and area in log-log
     space (MRWA Tables 2.1-2.2). P is screened even when absent from the
     regression. No event IFD is used.
-    Inspect method_bounds(method) before use. Calibration ranges describe the
-    sample and do not establish suitability. No event extrapolation.
+    Review the catalogue bounds and independent applicability evidence before
+    use. The event axis is discrete and retains its original ARI convention.
+
+    References
+    ----------
+    Australian Rainfall and Runoff (1987), Vol. 1, Book IV, §1.4.7
+    (supplied excerpt, printing unconfirmed). Main Roads Western Australia,
+    Streamflow Based Methods, Tables 2.1 and 2.2.
 
     Examples
     --------
-    For a reviewed Pilbara loam site with A=100, L=20, S=3 and P=300,
-    Q5 = 0.000673 A^0.72 P^1.51. The 20-year factor is 3.20.
-    round(index_flood(review, "ARR1987_PILBARA_IFM", 20).flow_m3s, 1) gives 326.3.
+    A synthetic Pilbara loam site at the 100 km² table knot has a 20-year
+    factor of 3.20.
+
+    >>> from ryan_hydrology.functions.hydrology.arr1987.screening import Quantity
+    >>> quantities = {
+    ...     "area_km2": Quantity(100, "km²"),
+    ...     "mainstream_length_km": Quantity(20, "km"),
+    ...     "eas_m_per_km": Quantity(3, "m/km"),
+    ...     "mar_mm": Quantity(300, "mm/year"),
+    ... }
+    >>> review = Review(
+    ...     "SYNTHETIC", ("pilbara",), "confirmed", "example map", "loam",
+    ...     "confirmed", "example soil", "example geometry",
+    ...     "equal_area_mainstream", "example profile", quantities,
+    ...     "ARR1987_chart", "example chart", "", "", "",
+    ... )
+    >>> result = index_flood(review, "ARR1987_PILBARA_IFM", 20)
+    >>> round(result.flow_m3s, 1)
+    326.3
     """
     record = _checked(review, method, ari, "IFM", fringe_reference)
     d = record.effective_values.copy()
@@ -223,11 +247,13 @@ def rational(
         equal-area slope S (m/km), historical chart MAR P (mm/year) and clearing
         D (%) where applicable. Use L S in metres.
     method : str
-        Book IV branch ID. method_info gives its equation and physical criteria.
+        Book IV PRM branch identifier. The catalogue describes its physical
+        criteria and calibration sample bounds.
     ari : int
-        Original recurrence interval in years. See method_info(method).aris.
+        Original source recurrence interval in years, one of 2, 5, 10, 20 or 50.
     rainfall : ARR87ContinuousResult
-        Verified historical continuous centroid curves for the requested event.
+        Qualified ARR1987 centroid curves with the exact method, catchment,
+        ARI and continuous duration required by `rainfall_requests`.
     centroid : Location
         Exact request point, including datum.
     raw_path : Path
@@ -238,32 +264,46 @@ def rational(
     Returns
     -------
     Comparison
-        Peak discharge in m³/s, source event, numerical trace, references and
-        warnings. Comparison only. No automatic adoption or frequency conversion.
+        Peak discharge in m³/s with the original ARI, runoff coefficients,
+        event factor, duration in hours, intensity in mm/h, and rainfall
+        and catchment provenance. Use for comparison at the source event only.
 
     Raises
     ------
     ValueError
         Unsupported event, inconsistent evidence or failed screening.
+    OSError
+        Archived rainfall evidence cannot be read.
 
     Notes
     -----
-    Book IV eq 1.1 gives Q = 0.278 A C I. Multiply the regional reference
-    runoff coefficient by its event ratio. Pilbara uses C2, others C10.
+    Book IV equation 1.1 gives Q = 0.278 A C I. Multiply the dimensionless
+    reference runoff coefficient by its event ratio. Pilbara uses the 2-year
+    reference and the other branches use the 10-year reference.
     Clearing ratios interpolate linearly, length ratios log-log. Unverified
     Jarrah ratios are blocked. Eastern Goldfields has one calibration site.
-    Use the exact rainfall_requests duration. I is in mm/h. Substituting
-    2016 IFDs changes the calibration basis. No ARF or coefficient cap.
-    Unreadable evidence can raise OSError.
-    Inspect method_bounds(method) before use. Calibration ranges describe the
-    sample and do not establish suitability. No event extrapolation.
+    Use the exact `rainfall_requests` duration and historical point intensity
+    in mm/h. The equation uses the unadjusted point intensity and uncapped
+    event coefficient. The event axis retains the original ARI convention.
+    Review catalogue bounds and independent applicability evidence before use.
+
+    References
+    ----------
+    Australian Rainfall and Runoff (1987), Vol. 1, Book IV, §1.4.7 and
+    equation 1.1 (supplied excerpt, printing unconfirmed). The Kimberley
+    and Mitchell Plateau coefficient ratios use a secondary calculation
+    sheet from the Thunderbird surface hydrology study. Verify them against
+    Book IV p. 19.
 
     Examples
     --------
-    rational(review, "ARR1987_PILBARA_PRM", 2, rainfall=curves,
-             centroid=point, raw_path=archive)
-    For L=20 km the reference coefficient is 0.307 * 20^-0.20.
-    Multiply by 0.278 A and the verified 2-year intensity.
+    For the 2-year Pilbara branch at L = 20 km, A = 100 km² and a
+    hypothetical verified intensity of 12 mm/h, the reference coefficient
+    is also the event coefficient. Applying equation 1.1 gives m³/s.
+
+    >>> coefficient = 0.307 * 20**-0.20
+    >>> round(0.278 * 100 * coefficient * 12, 3)
+    56.255
     """
     record = _checked(review, method, ari, "PRM", fringe_reference)
     if rainfall.reference_only or centroid.role != "centroid" or rainfall.requested != centroid:
@@ -327,7 +367,19 @@ def rational(
 
 
 def equation_sources() -> tuple[str, str]:
-    """Return executable branch definitions for the generated reference."""
+    """Return executable branch definitions for the generated reference.
+
+    Returns
+    -------
+    tuple of str
+        Python source text of the index-flood branches followed by the
+        probabilistic rational runoff-coefficient branches.
+
+    Raises
+    ------
+    OSError
+        Installed Python source is unavailable for inspection.
+    """
     from inspect import getsource
 
     return getsource(_index_factors).strip(), getsource(_runoff).strip()

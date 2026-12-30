@@ -61,4 +61,9 @@ modules = [
   "ryan_hydrology.functions.hydrology.rainfall_loss_screening",
   "ryan_hydrology.functions.hydrology.regional_comparison",
   "ryan_hydrology.functions.hydrology.regional_methods",
+  "ryan_hydrology.functions.hydrology.arr1987.equations",
+  "ryan_hydrology.functions.hydrology.rffe",
+  "ryan_hydrology.functions.hydrology.spatial_ifd",
+  "ryan_hydrology.functions.hydrology.spatial_ifd_catchments",
+  "ryan_hydrology.functions.hydrology.spatial_ifd_rasters",
 ]

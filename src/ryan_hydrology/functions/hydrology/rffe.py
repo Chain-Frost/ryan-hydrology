@@ -1,4 +1,4 @@
-"""Build and replay RFFE v6 requests. Only fetch and process contact the service."""
+"""Build RFFE v6 requests and replay captured result tables."""
 
 from __future__ import annotations
 
@@ -27,6 +27,14 @@ Record = Mapping[Hashable, Any]
 
 @dataclass(slots=True, frozen=True)
 class Catchment:
+    """Describe an RFFE request with area in km² and coordinates in degrees.
+
+    Use signed east-positive longitude and north-positive latitude for the
+    outlet and centroid. The constructor checks positive finite area,
+    longitude in (0, 180] and latitude in [-90, 0), plus a filename-safe name.
+    Verify the coordinate datum and catchment applicability independently.
+    """
+
     name: str
     area_km2: float
     outlet_x: float
@@ -36,6 +44,12 @@ class Catchment:
 
     @classmethod
     def from_record(cls, rec: Record, idx: int) -> Self:
+        """Build a request from native batch-column names.
+
+        The row supplies `AreaKm2`, `OutletX`, `OutletY`, `CentroidX` and
+        `CentroidY`. The optional `Catchment` name defaults to
+        `Catchment_{idx}` when missing or blank.
+        """
         raw: str | None = rec.get("Catchment", "")
         name: str = raw.strip() if isinstance(raw, str) and raw.strip() else f"Catchment_{idx}"
         return cls(
@@ -48,6 +62,7 @@ class Catchment:
         )
 
     def payload(self) -> dict[str, str]:
+        """Return the form fields as strings using the native service keys."""
         return {
             "catchment_name": self.name,
             "lono": str(self.outlet_x),
@@ -58,6 +73,7 @@ class Catchment:
         }
 
     def __post_init__(self) -> None:
+        """Validate the catchment name and regional estimation inputs."""
         if not self.name.strip() or re.search(r'[<>:"/\\|?*\x00-\x1f]', self.name) or self.name.endswith((" ", ".")):
             msg = "Unsafe catchment name"
             raise ValueError(msg)
@@ -80,10 +96,16 @@ class Catchment:
             raise ValueError(msg)
 
     def parse(self, html: str) -> tuple[DataFrame, DataFrame]:
+        """Replay a captured response using `parse_response`."""
         return parse_response(html)
 
     def fetch(self, session: requests.Session) -> requests.Response | None:
-        """POST to RFFE and return Response or None on error."""
+        """Submit one catchment to the RFFE service over HTTPS.
+
+        Return the HTTP 200 response when it contains a script marker.
+        Return None on request failure or an unexpected response format.
+        The request has a 30-second timeout and redirects are disabled.
+        """
         try:
             resp: requests.Response = session.post(
                 url=RFFE_URL, data=self.payload(), timeout=REQUEST_TIMEOUT, allow_redirects=False
@@ -101,6 +123,14 @@ class Catchment:
         return None
 
     def process(self, session: requests.Session, out_dir: Path) -> tuple[DataFrame, DataFrame, str | None]:
+        """Submit the request, archive the original bytes and parse the tables.
+
+        The output directory must exist. The raw archive is created
+        exclusively as `<name>_rffe.txt` before parsing. The return tuple
+        contains results, details and an error string or None on success.
+        Fetch and parse failures return empty tables. File errors propagate.
+        Each nonempty successful table has a `Catchment` column.
+        """
         response = self.fetch(session)
         if response is None:
             return pd.DataFrame(), pd.DataFrame(), REQUEST_FAILED
@@ -144,8 +174,9 @@ def rffe_2016_aep_percent(denominator: float) -> float:
     Parameters
     ----------
     denominator : float
-        Numeric value of the native results array's aep field. Confirm the
-        model and schema before calling. Preserve the original field.
+        Numeric value of the native results array's `aep` field, one of
+        2, 5, 10, 20, 50 or 100. Confirm the model and schema first and
+        preserve the original field.
 
     Returns
     -------
@@ -159,8 +190,15 @@ def rffe_2016_aep_percent(denominator: float) -> float:
 
     Notes
     -----
-    The official UI shows percentages. The embedded labels are denominators.
-    See docs/RFFE.md for the benchmark and limits of this interpretation.
+    The official UI shows percentages. Convert the embedded denominator
+    as 100 divided by the label, keeping the flow and both confidence limits
+    on the same row. The Four Mile Brook comparison used transcribed data
+    and matched six labels and 18 displayed flow and interval values.
+
+    References
+    ----------
+    RFFE Model 2016 v1. See the Four Mile Brook comparison and interpretation
+    limits in https://github.com/Chain-Frost/ryan-tools/blob/main/docs/RFFE.md.
 
     Examples
     --------
@@ -174,7 +212,41 @@ def rffe_2016_aep_percent(denominator: float) -> float:
 
 
 def parse_response(html: str) -> tuple[DataFrame, DataFrame]:
-    """Extract native records offline without translating event labels or approving results."""
+    """Extract native RFFE results and optional catchment details offline.
+
+    Parameters
+    ----------
+    html : str
+        Captured RFFE v6 HTML with a `results` array and optional
+        `allCatchmentResults` array.
+
+    Returns
+    -------
+    tuple of pandas.DataFrame
+        The results table followed by the catchment-details table, which
+        is empty when its array is absent or empty. Each table retains
+        native field names, values and row order. For RFFE Model 2016 v1,
+        peak flows and confidence limits are in m³/s and `aep` holds
+        the native 1 in X AEP denominator.
+
+    Raises
+    ------
+    ValueError
+        Missing or empty required results, duplicate assignments, malformed
+        arrays or entries that are empty or are not records.
+
+    Notes
+    -----
+    The parser checks record structure only. Verify the model version, event
+    completeness, duplicate events, interval ordering, applicability and
+    request identity independently before accepting the flows.
+
+    Examples
+    --------
+    >>> results, details = parse_response('<script>results=[{"aep":2}];</script>')
+    >>> (results["aep"].tolist(), details.empty)
+    ([2], True)
+    """
     return _table(html, "results"), _table(html, "allCatchmentResults", optional=True)
 
 

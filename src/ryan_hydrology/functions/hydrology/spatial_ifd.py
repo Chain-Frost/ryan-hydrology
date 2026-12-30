@@ -1,4 +1,4 @@
-"""Resumable point-sampled IFD grids; source equivalence is not assumed."""
+"""Build resumable point-sampled intensity-frequency-duration grids."""
 
 from __future__ import annotations
 
@@ -38,6 +38,7 @@ class Point:
     longitude: Decimal
 
     def __post_init__(self) -> None:
+        """Require finite coordinates within geographic bounds."""
         if not self.latitude.is_finite() or not self.longitude.is_finite():
             msg = "Coordinates must be finite"
             raise ValueError(msg)
@@ -46,7 +47,7 @@ class Point:
             raise ValueError(msg)
 
     def params(self) -> dict[str, str]:
-        """Request all IFD datasets, not the jurisdiction-default BoMIFD option."""
+        """Return ARR Data Hub JSON query fields for all IFD datasets."""
         return {
             "lat_coord": format(self.latitude.normalize(), "f"),
             "lon_coord": format(self.longitude.normalize(), "f"),
@@ -67,6 +68,7 @@ class GridSpec:
     crs: str = GDA94
 
     def __post_init__(self) -> None:
+        """Check the grid reference system and spatial extent."""
         if self.crs not in SUPPORTED_GRID_CRS:
             msg = "Grid CRS must be GDA94 (EPSG:4283) or WGS84 (EPSG:4326)"
             raise ValueError(msg)
@@ -92,10 +94,12 @@ class GridSpec:
 
     @property
     def xllcorner(self) -> Decimal:
+        """Return the western edge longitude in decimal degrees."""
         return self.west_lon - self.spacing / 2
 
     @property
     def yllcorner(self) -> Decimal:
+        """Return the southern edge latitude in decimal degrees."""
         return self.north_lat - (self.rows - 1) * self.spacing - self.spacing / 2
 
 
@@ -114,6 +118,7 @@ class IFDSource:
     request_crs: str | None = None
 
     def __post_init__(self) -> None:
+        """Check the source table, snapshot and optional ARR reference system."""
         if self.request_crs is not None and self.request_crs not in SUPPORTED_GRID_CRS:
             msg = "ARR request CRS must be GDA94 (EPSG:4283) or WGS84 (EPSG:4326)"
             raise ValueError(msg)
@@ -162,6 +167,8 @@ def _request_points(spec: GridSpec, source: IFDSource) -> Iterator[tuple[int, in
 
 @dataclass(frozen=True, slots=True)
 class IFDTable:
+    """Store point rainfall depths in mm by duration (minutes) and AEP (%)."""
+
     durations_min: tuple[int, ...]
     aeps_percent: tuple[float, ...]
     depths_mm: tuple[tuple[float, ...], ...]
@@ -231,10 +238,55 @@ def _positive_depth(value: object) -> float:
 
 
 def parse_ifd(raw: bytes, point: Point, source: IFDSource) -> IFDTable:
-    """Validate coordinate identity and one explicitly selected split-format table.
+    """Read an explicitly selected split-format rainfall depth table.
 
-    ARR Data Hub 2026v1 uses this structure for AllIFDDatasets / BoM IFD
-    Depths. The axes and values carry no unit or baseline metadata in JSON.
+    Parameters
+    ----------
+    raw : bytes
+        Original ARR Data Hub JSON response.
+    point : Point
+        Expected decimal-degree latitude and longitude in the request
+        coordinate convention. Both must match the echoed coordinates.
+    source : IFDSource
+        Exact case-sensitive table path under `layers`.
+
+    Returns
+    -------
+    IFDTable
+        Positive finite depths in mm, with rows indexed by positive whole
+        minutes and columns indexed by annual exceedance probability in
+        (0, 100] percent. Source order is retained along both axes.
+
+    Raises
+    ------
+    ValueError
+        Invalid JSON or encoding, mismatched coordinates, missing exact
+        keys, nonnumeric or out-of-range values, empty or duplicate axes,
+        or inconsistent dimensions.
+
+    Notes
+    -----
+    Confirm dataset identity and units externally. The response table
+    carries neither unit nor baseline metadata. The parser checks the
+    coordinate echo and structure and preserves the tabulated depths.
+
+    References
+    ----------
+    ARR Data Hub 2026v1, `AllIFDDatasets / BoM IFD Depths`. See the
+    retained point sample and baseline evidence at
+    https://github.com/Chain-Frost/ryan-tools/blob/main/docs/work/2026-11-28-spatial-ifd-grids.md.
+
+    Examples
+    --------
+    >>> point = Point(Decimal("-31"), Decimal("116"))
+    >>> source = IFDSource(("AllIFDDatasets", "BoM IFD Depths"), "example", GDA94)
+    >>> raw = (
+    ...     b'{"input_data":{"Latitude":-31,"Longitude":116},'
+    ...     b'"layers":{"AllIFDDatasets":{"BoM IFD Depths":'
+    ...     b'{"index":[60],"columns":[1],"data":[[50]]}}}}'
+    ... )
+    >>> parse_ifd(raw, point, source).depth(60, 1)
+    50.0
     """
     root = _mapping(cast("object", json.loads(raw)))
     inputs = _mapping(root.get("input_data"))
@@ -293,6 +345,11 @@ class PointCache:
             )
 
     def get(self, point: Point, source: IFDSource) -> bytes | None:
+        """Return checksum-verified raw bytes or None for a missing key.
+
+        The key uses the request coordinates and snapshot. The dataset
+        path selects a table when the payload is parsed.
+        """
         with closing(sqlite3.connect(self.path)) as connection:
             row = cast(
                 "tuple[bytes, str] | None",
@@ -344,8 +401,38 @@ def _retry_delay(header: str | None, attempt: int) -> float:
 def fetch_arr_point(point: Point) -> bytes:
     """Fetch one documented point request, serially and with bounded retries.
 
-    No automatic access to alternate hosts or datasets is configured. The caller
-    must decide whether the requested batch is acceptable to the service.
+    Parameters
+    ----------
+    point : Point
+        Decimal-degree latitude and longitude in the caller-confirmed
+        request coordinate convention.
+
+    Returns
+    -------
+    bytes
+        Original response body, up to 8 MiB. Validate it with `parse_ifd`.
+
+    Raises
+    ------
+    urllib.error.URLError
+        Request fails or the HTTP status is ineligible for another attempt.
+    TimeoutError
+        A request timeout propagates on the last attempt.
+    ValueError
+        Response exceeds the byte limit.
+    RuntimeError
+        Server retry delay exceeds 60 seconds or is nonfinite.
+
+    Notes
+    -----
+    Use the ARR Data Hub all-datasets point query. Allow up to four attempts
+    with a 60-second request timeout and a one-second pause before each
+    attempt. Only HTTP 429, HTTP 5xx and transport failures are eligible
+    for retries. Confirm the proposed batch volume with the service.
+
+    References
+    ----------
+    ARR Data Hub point API, https://data.arr-software.org/.
     """
     url = f"{ARR_ENDPOINT}?{urlencode(point.params())}"
     for attempt in range(4):
@@ -376,6 +463,13 @@ def fetch_arr_point(point: Point) -> bytes:
 
 @dataclass(frozen=True, slots=True)
 class SpatialIFDGrid:
+    """Store one exact event's cell-centre depths and source information.
+
+    The depth array holds mm in north-to-south, west-to-east raster order.
+    Duration is in minutes and annual exceedance probability is in percent.
+    The cache and fetch counts refer to cells filled during collection.
+    """
+
     spec: GridSpec
     source: IFDSource
     duration_min: int
@@ -397,6 +491,7 @@ class IFDEvent:
     aep_percent: float
 
     def __post_init__(self) -> None:
+        """Validate duration in minutes and AEP in percent."""
         _duration(self.duration_min)
         _aep(self.aep_percent)
 
@@ -420,10 +515,32 @@ def _validate_events(events: Sequence[IFDEvent]) -> None:
 
 
 def inspect_cache(spec: GridSpec, source: IFDSource, cache: PointCache, events: Sequence[IFDEvent]) -> CacheCoverage:
-    """Report missing coordinates; corrupt, wrong-source or unsupported data raise.
+    """Measure validated cache coverage for the selected events offline.
 
-    This does not contact the network or count unvalidated cached payloads as
-    hits. A missing coordinate is distinct from a cache validation failure.
+    Parameters
+    ----------
+    spec : GridSpec
+        Native grid geometry and CRS. Centres are mapped to the request
+        coordinate convention before lookup.
+    source : IFDSource
+        Dataset table path, cache snapshot and request coordinate convention.
+    cache : PointCache
+        Local response cache keyed by request coordinates and snapshot.
+    events : sequence of IFDEvent
+        Nonempty, unique exact events with duration in minutes and AEP
+        in percent.
+
+    Returns
+    -------
+    CacheCoverage
+        Validated cell count and missing request points in north-to-south,
+        west-to-east grid order. Coordinates are in request decimal degrees.
+
+    Raises
+    ------
+    ValueError
+        Invalid event selection, unresolved request CRS, corrupt cache,
+        missing source table or unavailable event in a stored response.
     """
     _validate_events(events)
     missing: list[Point] = []
@@ -447,10 +564,45 @@ def collect_grids(
 ) -> tuple[SpatialIFDGrid, ...]:
     """Collect all selected events, parsing each cached point just once.
 
-    Complete cached-cell validation and the missing-point budget check before
-    contacting the service. Each new payload must contain every requested
-    event and is committed before moving on. Return no partial event grids on
-    failure, but retain validated cached responses for restart.
+    Parameters
+    ----------
+    spec : GridSpec
+        Native geographic cell centres and dimensions, up to 10,000 cells.
+    source : IFDSource
+        Dataset table path, cache snapshot and request coordinate convention.
+    cache : PointCache
+        Local cache to read and append validated point responses.
+    events : sequence of IFDEvent
+        Nonempty, unique exact duration (minutes) and AEP (percent) pairs.
+    max_new_points : int, optional
+        Allowed missing-cell count from 0 to 10,000. Zero requires full
+        offline coverage.
+    fetcher : callable, optional
+        Function accepting a request `Point` and returning its raw JSON bytes.
+        Defaults to the ARR point API.
+
+    Returns
+    -------
+    tuple of SpatialIFDGrid
+        One native-CRS grid per event in input order. Each grid contains
+        cell-centre depths in mm and the source, cache and fetch counts.
+
+    Raises
+    ------
+    ValueError
+        Invalid event selection or source, invalid stored or fetched
+        payloads, exceeded point budget, or more than ten million
+        event-cell values.
+
+    Notes
+    -----
+    Complete cached-cell validation and the budget check before the first
+    fetch. Every new payload must contain all requested events and is
+    committed before the next fetch. Fetch, coordinate transformation and
+    cache I/O errors propagate. Failure leaves validated cached responses
+    available for restart. Grid values describe point samples at cell
+    centres. Verify equivalence independently before treating them as an
+    authoritative gridded source.
     """
     events = tuple(events)
     _validate_events(events)
@@ -497,7 +649,39 @@ def collect_grid(
     max_new_points: int = 0,
     fetcher: Callable[[Point], bytes] = fetch_arr_point,
 ) -> SpatialIFDGrid:
-    """Collect a single event using the same offline-first batch workflow."""
+    """Collect a single exact event using `collect_grids`.
+
+    Parameters
+    ----------
+    spec : GridSpec
+        Native geographic cell centres and dimensions, up to 10,000 cells.
+    source : IFDSource
+        Dataset table path, cache snapshot and request coordinate convention.
+    cache : PointCache
+        Local cache to read and append validated point responses.
+    duration_min : int
+        Positive tabulated whole duration in minutes.
+    aep_percent : float
+        Tabulated annual exceedance probability in (0, 100] percent.
+    max_new_points : int, optional
+        Allowed missing-cell count from 0 to 10,000. Zero requires full
+        offline coverage.
+    fetcher : callable, optional
+        Function accepting a request `Point` and returning raw JSON bytes.
+        Defaults to the ARR point API.
+
+    Returns
+    -------
+    SpatialIFDGrid
+        Native-CRS cell-centre depths in mm with event identity, source and
+        cache and fetch counts from `collect_grids`.
+
+    Raises
+    ------
+    ValueError
+        Invalid duration or AEP, or source, payload or budget validation
+        fails in `collect_grids`.
+    """
     return collect_grids(
         spec,
         source,
@@ -509,10 +693,35 @@ def collect_grid(
 
 
 def write_ascii_grid(path: Path, spec: GridSpec, values: npt.NDArray[np.float64]) -> None:
-    """Write a complete ESRI ASCII grid in native geographic degrees without overwriting.
+    """Write an ESRI ASCII grid in native geographic degrees.
 
-    ASCII does not embed a CRS. Assign the stated spec.crs on import; this is
-    not a projected model grid. The caller chooses depth (mm) or multipliers.
+    Parameters
+    ----------
+    path : pathlib.Path
+        Destination file. The parent directory must exist and the file
+        must be new.
+    spec : GridSpec
+        Grid dimensions, native geographic CRS, and cell geometry in
+        decimal degrees.
+    values : numpy.ndarray
+        Finite positive depths in mm or dimensionless multipliers, shaped
+        as (rows, cols), with the north-west value first.
+
+    Raises
+    ------
+    ValueError
+        Values have mismatched dimensions or are nonfinite or nonpositive.
+    FileExistsError
+        Destination already exists.
+    OSError
+        Destination cannot be created or written.
+
+    Notes
+    -----
+    The format encodes the south-west outer corner and spacing in degrees.
+    Assign `spec.crs` on import because ASCII has no embedded CRS. Retain
+    the source and units separately. The header declares -9999 as NoData,
+    and all written cells have a positive value.
     """
     if values.shape != (spec.rows, spec.cols) or not np.isfinite(values).all() or np.any(values <= 0):
         msg = "Grid must have the stated dimensions and finite positive values"
