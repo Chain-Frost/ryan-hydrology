@@ -58,41 +58,56 @@ def review_road_closures(
     max_gap_hours: float,
     method: IntervalMethod = "linear",
 ) -> ClosureReview:
-    """Assess observed closures without assigning a design immunity.
+    """Summarise sampled road closures over a scheduled event population.
 
     Parameters
     ----------
     series : sequence of HydraulicSeries
-        Single location, scenario, duration and temporal pattern. The identity's
-        AEP label joins each series to one independently scheduled event.
+        Observations for a single location, scenario, duration and temporal
+        pattern. Each series uses hours and joins one scheduled case by its
+        AEP label. Observations that fail source or trafficability checks
+        are recorded as rejected cases.
     policy : TrafficabilityPolicy
-        Project rule and source. Equality is open. A sampled exceedance counts
-        even at a censored endpoint. Intervals use assess_trafficability.
+        Project threshold, hydraulic criterion and source. Equality counts as
+        open. A sampled exceedance counts even at a censored endpoint.
     location : str
         Expected road segment.
-    aep_percent : mapping
-        Opaque event labels mapped to distinct annual probabilities in percent.
+    aep_percent : mapping of str to float
+        Opaque event labels mapped to distinct annual exceedance probabilities
+        in percent, in the interval (0, 100].
     max_gap_hours : float
         Positive, justified upper bound on adjacent sample spacing in hours.
-    method : {"linear", "previous"}
-        Interpolation within each observation window.
+    method : {"linear", "previous"}, optional
+        Interval calculation using linear interpolation or the previous
+        observation held constant between samples.
 
     Returns
     -------
     ClosureReview
-        Sampled peak checks, intervals and rejection reasons. A missing or
-        rejected case withholds the governing event. Censored durations remain
-        lower bounds. Endpoints are tested observations without interpolation
-        across probabilities or extrapolation beyond the observed windows.
+        Sampled peak checks, intervals and rejection reasons, with the
+        rarest observed open case (lowest open AEP percent) and the most
+        frequent observed closed case (highest closed AEP percent), where
+        available. Each endpoint is None if no case has that outcome.
 
     Raises
     ------
     ValueError
         Invalid schedule, configuration, mixed cohorts or ambiguous identities.
 
+    Notes
+    -----
+    A missing or rejected case withholds the governing event. Censored
+    durations are lower bounds. A reversal, where a rarer event stays
+    open after a more frequent closure, prevents treating the observed
+    endpoints as a single bracket. The observations provide evidence for
+    the reviewed cohort only. This procedure estimates neither design
+    immunity nor an interpolated event frequency.
+
     Examples
     --------
+    >>> from ryan_hydrology.functions.hydrology.closure_review import review_road_closures
     >>> from ryan_hydrology.functions.hydrology.roadway_closure import EventIdentity
+    >>> from ryan_hydrology.functions.hydrology.roadway_closure import HydraulicSeries, TrafficabilityPolicy
     >>> road = HydraulicSeries(EventIdentity("Test", "R", aep="A"), (0, 1), depth=(0, 0.2))
     >>> review = review_road_closures([road], TrafficabilityPolicy("depth", 0.2, "Test rule"),
     ...     location="R", aep_percent={"A": 10, "B": 5}, max_gap_hours=1)

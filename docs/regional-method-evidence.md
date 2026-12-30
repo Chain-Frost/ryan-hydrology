@@ -1,5 +1,16 @@
 # Regional flood method evidence
 
+**Equation review is ongoing.** Some regional flood equations still require
+independent checks against the primary source and worked calculations.
+Before relying on an estimate, check the equation variant, coefficients,
+units and calibration range for that catchment and event. Passing examples
+and regression tests only cover the cases they exercise.
+
+Track [equation review](https://github.com/Chain-Frost/ryan-hydrology/issues/36)
+separately from [ARR1987 frequency conventions](https://github.com/Chain-Frost/ryan-hydrology/issues/33).
+The Kimberley and Mitchell Plateau runoff ratios below are one outstanding
+source check.
+
 Use `method_info` from the `analysis` extra to inspect a regional comparison
 before supplying catchment data. The result includes requirements, numerical
 bounds, original recurrence intervals and calculation caveats. Each audit

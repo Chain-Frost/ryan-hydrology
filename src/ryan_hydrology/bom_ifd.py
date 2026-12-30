@@ -87,6 +87,7 @@ class BoMProbability:
     value: Decimal
 
     def __post_init__(self) -> None:
+        """Validate the bounds of the recorded probability kind."""
         if not self.label or not self.value.is_finite() or self.value <= 0:
             _invalid("Invalid BoM probability label/value")
         if self.kind == "AEP_PERCENT" and self.value > 100:
@@ -119,6 +120,7 @@ class BoMIFD:
     terminal_probability_repeated: bool = False
 
     def __post_init__(self) -> None:
+        """Validate the source identity, axes, matrix and coordinates."""
         _validate_bom_axes(self)
         _validate_bom_matrix(self)
 
@@ -311,7 +313,56 @@ def parse_bom_ifd_csv(
     source_unit: RainfallUnit | None = None,
     allow_exact_terminal_repeat: bool = False,
 ) -> BoMIFD:
-    """Import a BoM CSV, optionally projecting an exact redundant terminal column."""
+    r"""Parse a local BoM Design Rainfall CSV and retain its source bytes.
+
+    Parameters
+    ----------
+    raw : bytes
+        IFD or All Design Rainfall export, limited to 8 MiB.
+    locator : str or None, optional
+        Source label or path to record with the bytes.
+    encoding : {"utf-8-sig", "cp1252"}, optional
+        Text encoding used to decode the CSV.
+    source_unit : {"mm", "mm/h"} or None, optional
+        Expected source unit. When specified, it must agree with the title.
+    allow_exact_terminal_repeat : bool, optional
+        Allow the last probability column to repeat the preceding column
+        when their labels match and every paired rainfall value is equal.
+
+    Returns
+    -------
+    BoMIFD
+        Source-defined probability labels and kinds, durations in minutes,
+        and exact decimal values in the source unit. Original bytes, their
+        SHA-256 digest and the CSV preamble are retained. A repeated terminal
+        column, when allowed and present, is represented once in the matrix.
+
+    Raises
+    ------
+    ARRFormatError
+        The source exceeds its size or axis limits, has an invalid CSV
+        structure or metadata, or contains invalid durations, probability
+        labels or rainfall values.
+
+    Notes
+    -----
+    Durations must be unique and ascending in whole minutes from 1 to
+    10,080. Annual exceedance probability percentages, one-in-N labels,
+    exceedances per year and ARI in years retain their source conventions.
+    Rainfall values are nonnegative. Look up exact event cells using
+    :meth:`BoMIFD.value_at` and request intensity conversion explicitly
+    through :meth:`BoMIFD.depth_mm_at`.
+
+    Examples
+    --------
+    >>> from ryan_hydrology.bom_ifd import parse_bom_ifd_csv
+    >>> raw = b"IFD Design Rainfall Intensity (mm/h)\nDuration,Duration in min,1%\n30 min,30,35\n"
+    >>> table = parse_bom_ifd_csv(raw, source_unit="mm/h")
+    >>> table.depth_mm_at(30, table.probability("1%"), convert_intensity=True)
+    Decimal('17.5')
+    >>> table.raw_bytes == raw
+    True
+    """
     rows = _csv_rows(raw, encoding)
     header_index = _header(rows)
     preamble = rows[:header_index]
@@ -365,7 +416,47 @@ def parse_bom_ifd_csv(
 
 
 def read_bom_ifd_csv(path: Path, *, encoding: str = "utf-8-sig", source_unit: RainfallUnit | None = None) -> BoMIFD:
-    """Read BoM CSV bytes without modifying them or making a network request."""
+    r"""Read a local BoM Design Rainfall CSV.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        Local export to open in binary mode. The absolute path is recorded as
+        the source locator.
+    encoding : {"utf-8-sig", "cp1252"}, optional
+        Text encoding used to decode the CSV.
+    source_unit : {"mm", "mm/h"} or None, optional
+        Expected source unit. When specified, it must agree with the title.
+
+    Returns
+    -------
+    BoMIFD
+        Validated rainfall table with exact source bytes and source path.
+        Values retain their source unit, and probability labels retain their
+        native frequency conventions.
+
+    Raises
+    ------
+    ARRFormatError
+        The file fails the parsing requirements in :func:`parse_bom_ifd_csv`,
+        including the 8 MiB limit and unique probability columns.
+    OSError
+        The file cannot be opened or read.
+
+    Examples
+    --------
+    >>> from pathlib import Path
+    >>> from tempfile import TemporaryDirectory
+    >>> from ryan_hydrology.bom_ifd import read_bom_ifd_csv
+    >>> with TemporaryDirectory() as directory:
+    ...     path = Path(directory) / "synthetic-ifd.csv"
+    ...     _ = path.write_bytes(
+    ...         b"IFD Design Rainfall Depth (mm)\nDuration,Duration in min,1%\n60 min,60,35\n"
+    ...     )
+    ...     table = read_bom_ifd_csv(path)
+    ...     table.durations_min, table.rainfall_unit, table.locator == str(path.absolute())
+    ((60,), 'mm', True)
+    """
     with path.open("rb") as stream:
         raw = stream.read(MAX_BOM_CSV_BYTES + 1)
     return parse_bom_ifd_csv(raw, locator=str(path.absolute()), encoding=encoding, source_unit=source_unit)
