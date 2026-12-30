@@ -1,20 +1,49 @@
-# ryan-hydrology
+# Ryan Hydrology
 
-Regional flood estimation, rainfall inputs, design storms, catchment characterisation and closure calculations.
+Use Ryan Hydrology to read Australian design rainfall, build nested storms, estimate regional
+flood flows and calculate road closure durations. Start with the data you have.
 
-[Install](#install-from-pypi) · [Examples](#convert-an-annual-event-frequency) ·
-[Extras](#optional-features) · [Offline install](#install-offline) ·
-[Validation and related projects](#validation-and-related-projects)
+| Input | What you can do | Install |
+| --- | --- | --- |
+| BoM design rainfall CSV | [Extract depth for a duration and probability](#read-a-bom-design-rainfall-csv) | Base |
+| Annual 1-in-X label | [Convert to AEP percent and fraction](#convert-an-annual-event-frequency) | Base |
+| Rainfall depth curves | [Generate experimental nested storms](src/ryan_hydrology/functions/hydrology/nested_storms.py) and [trace adjustments](#nested-storm-export-provenance) | `rainfall` |
+| WA rainfall grids | [Read the Hydrology Datapack](#windows-gis-and-hdf5) | `datapack` |
+| Regional and at-site estimates | [Compare flows at the same AEP](docs/ffa-comparison.md) | `analysis` |
 
 ## Install from PyPI
 
-Use Python 3.11 or later. The CI runtime matrix covers Python 3.11, 3.13 and 3.15.
+Use Python 3.11 or later. The first example uses the base package.
 
 ```console
 python -m pip install ryan-hydrology
 ```
 
-See [ryan-hydrology on PyPI](https://pypi.org/project/ryan-hydrology/) for release files and metadata.
+[Optional features](#optional-features) · [Offline installation](#install-offline) ·
+[PyPI releases](https://pypi.org/project/ryan-hydrology/) · [Validation](#validation-and-related-projects)
+
+## Read a BoM design rainfall CSV
+
+Save a Bureau of Meteorology design rainfall export as `design.csv` in your working
+directory. This example looks up the **30-minute, 1% AEP** rainfall depth.
+
+```python
+from pathlib import Path
+
+from ryan_hydrology.bom_ifd import read_bom_ifd_csv
+
+table = read_bom_ifd_csv(Path("design.csv"))
+event = table.probability("1%")
+depth_mm = table.depth_mm_at(30, event, convert_intensity=True)
+print(f"{depth_mm} mm")
+```
+
+For example, an intensity of 37 mm/h over 30 minutes gives **18.5 mm**.
+Use an exact probability label and duration in minutes from your file.
+`depth_mm_at` converts mm/h to interval depth only on explicit request.
+`parse_bom_ifd_csv(raw)` accepts bytes and preserves the original source,
+metadata, units and SHA-256. The parser treats EY, AEP and ARI as distinct
+labels and leaves interpolation and modelling decisions to callers.
 
 ## Convert an annual event frequency
 
@@ -35,28 +64,6 @@ has a different conversion.
 
 See [AEP conventions and FFA Toolkit exchange](docs/ffa-comparison.md) for explicit
 fraction and percent conversions. Install `ryan-hydrology[analysis]` for the regional comparison example.
-
-## Read a BoM design rainfall CSV
-
-The reader works offline with the Python standard library. Use a wheel
-containing `ryan_hydrology.bom_ifd`. The offline install section includes an
-import check for this API.
-
-```python
-from pathlib import Path
-
-from ryan_hydrology.bom_ifd import read_bom_ifd_csv
-
-table = read_bom_ifd_csv(Path("design.csv"))
-event = table.probability("1%")
-depth_mm = table.depth_mm_at(30, event, convert_intensity=True)
-```
-
-Use an exact probability label and duration in minutes from your file.
-`depth_mm_at` converts mm/h to interval depth only on explicit request.
-`parse_bom_ifd_csv(raw)` accepts bytes and preserves the original source,
-metadata, units and SHA-256. The parser treats EY, AEP and ARI as distinct
-labels and leaves interpolation and modelling decisions to callers.
 
 ## Optional features
 
@@ -81,42 +88,12 @@ The nested storm, rainfall loss and point qualification
 workflows use the same parser. Model-specific result review and export
 adapters belong in downstream applications.
 
-### Nested storm export provenance
+## Nested storm export provenance
 
-Individual event bundles and combined column bundles write a sibling
-`manifest.json` with a `rainfall_provenance` object (schema version 1). The
-individual bundle also retains its original event records and file inventory.
-
-- `files` links each manifest-relative POSIX CSV path and SHA-256 to its exact
-  rainfall headings. Each heading identifies the exact event token and an
-  evidence record. Several event files can have the same `Rainfall` heading,
-  and each heading in a combined file has its own link.
-- `events` records the original frequency label, duration, scenario, synthetic
-  nesting order, timestep, gross or excess kind, preburst and loss evidence.
-  The `curve` reference leads to the normalized mm anchors, source metadata
-  and original units where known. The target anchor has the event duration.
-  `depth_basis` distinguishes a point depth from a polygon mean of point
-  depths before any ARF.
-- `arf.applied` and `climate.applied_during_generation` record whether any
-  contributing anchor used a non-unity factor while generating the burst.
-  `climate.input_adjusted` independently records whether the source depth was
-  already climate adjusted, with `null` for unknown. `losses_applied`
-  identifies the exported excess series. The loss selection also retains
-  the adopted preburst method, source and loss factors.
-- ARR source curves preserve any explicit provider labels in
-  `region_labels`, as pairs of provider field path and original label.
-  These labels describe the source response. A nested loading order uses no
-  ARR ensemble temporal pattern. The location is present when the caller
-  provides coordinates with an explicit CRS. Saved provider coordinate
-  echoes without a CRS remain source evidence.
-
-Event and curve IDs are SHA-256 of their UTF-8 JSON records with sorted keys,
-ASCII escaping and compact separators. Multiple exports can reuse the same
-record. The provenance contains no timestep arrays. Within a preburst prefix,
-the manifest records its total, interval count and source. Consumers select
-the manifest explicitly and verify the exact path, digest, column and event
-before using the evidence. Broader datum, grid registration and provider
-conventions are tracked in [Hydrology #6](https://github.com/Chain-Frost/ryan-hydrology/issues/6).
+Open the `manifest.json` beside the exported CSVs. Match the file path, checksum and rainfall
+column to the event before checking source units, areal reduction factors, climate adjustments,
+preburst and losses. The [manifest guide](docs/nested-storm-provenance.md) explains how to
+distinguish adjustments already present in the input from those applied during generation.
 
 ## Windows GIS and HDF5
 
