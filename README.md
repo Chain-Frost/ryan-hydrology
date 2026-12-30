@@ -166,7 +166,9 @@ Use `"ryan-hydrology[full]"` in the install command to include all extras.
 ## Validation and related projects
 
 Review each method's region, input units and applicability before using an
-estimate. For the WA point and polygon controls, run the
+estimate. The [regional method evidence guide](docs/regional-method-evidence.md)
+shows how to inspect the source hierarchy, frequency basis, defaults and
+verification for an installed method. For the WA point and polygon controls, run the
 [Datapack acceptance profile](AGENTS.md#published-wa-rainfall-acceptance-profile)
 with the selected grid and retain its checksum.
 
