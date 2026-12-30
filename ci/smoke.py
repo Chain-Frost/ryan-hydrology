@@ -1,11 +1,15 @@
 """Check the installed base reader without specialist or model dependencies."""
 
+import json
 from decimal import Decimal
+from importlib import import_module
+from importlib.resources import files
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import TypedDict, cast
 
 from ryan_hydrology.bom_ifd import ARRFormatError, parse_bom_ifd_csv, read_bom_ifd_csv
-from ryan_hydrology.functions.hydrology.event_frequency import aep_from_one_in_x
+from ryan_hydrology.frequency import aep_from_one_in_x
 
 if aep_from_one_in_x(100) != 1.0:
     message = "Base API check failed"
@@ -27,3 +31,24 @@ with TemporaryDirectory() as directory:
     else:
         message = "Base BoM reader accepted conflicting durations"
         raise SystemExit(message)
+
+
+class Recipe(TypedDict):
+    id: str
+    module: str
+    function: str
+    example: str
+
+
+catalogue_path = files("ryan_hydrology").joinpath("capabilities.json")
+recipes = cast("list[Recipe]", json.loads(catalogue_path.read_text(encoding="utf-8")))
+if not recipes or len(recipes) != len({recipe["id"] for recipe in recipes}):
+    message = "Expected a nonempty catalogue with unique capability IDs"
+    raise SystemExit(message)
+
+for recipe in recipes:
+    if not callable(getattr(import_module(recipe["module"]), recipe["function"])):
+        message = f"{recipe['id']}: catalogue entry point must be callable"
+        raise SystemExit(message)
+    # Execute the maintained examples shipped in the wheel under test.
+    exec(compile(recipe["example"], recipe["id"], "exec"), {})  # noqa: S102

@@ -48,10 +48,7 @@ labels and leaves interpolation and modelling decisions to callers.
 ## Convert an annual event frequency
 
 ```python
-from ryan_hydrology.functions.hydrology.event_frequency import (
-    aep_from_one_in_x,
-    aep_percent_to_fraction,
-)
+from ryan_hydrology.frequency import aep_from_one_in_x, aep_percent_to_fraction
 
 aep_percent = aep_from_one_in_x(100)
 aep_fraction = aep_percent_to_fraction(aep_percent)
@@ -64,6 +61,23 @@ has a different conversion.
 
 See [AEP conventions and FFA Toolkit exchange](docs/ffa-comparison.md) for explicit
 fraction and percent conversions. Install `ryan-hydrology[analysis]` for the regional comparison example.
+
+## Discover offline recipes
+
+The base wheel ships a [capability catalogue](src/ryan_hydrology/capabilities.json) for
+BoM design rainfall, annual event-frequency conversions and threshold closure intervals.
+Read it without installing any extras.
+
+```python
+import json
+from importlib.resources import files
+
+catalogue = json.loads(files("ryan_hydrology").joinpath("capabilities.json").read_text(encoding="utf-8"))
+```
+
+Each entry gives the import path, input and output units, applicability limits,
+and a runnable recipe with its expected result. The installed-wheel smoke check
+runs the examples on synthetic inputs without network access.
 
 ## Optional features
 
