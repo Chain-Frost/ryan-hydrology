@@ -1,4 +1,13 @@
-"""Build IFD curves from saved BoM and ARR inputs without selecting ensemble TPs."""
+"""Build IFD curves and loss inputs from BoM and ARR source data.
+
+The source adapters preserve exact probability and duration anchors.
+Temporal-pattern ensemble selection is outside this module.
+
+Examples
+--------
+>>> arf_for_curve(None, aep="1%", durations=[30, 60], area_km2=1.0)
+{30: 1.0, 60: 1.0}
+"""
 
 from __future__ import annotations
 
@@ -33,19 +42,36 @@ from .rainfall_loss_screening import LossSpec
 class ArrResponse(Protocol):
     """Public PyTUFLOW response interface, independent of TP selection."""
 
-    def ifd_table(self, year: int) -> Mapping[str, Any]: ...
+    def ifd_table(self, year: int) -> Mapping[str, Any]:
+        """Return the design rainfall table for a source year."""
+        ...
 
-    def layer(self, name: str, required: bool = False) -> Mapping[str, Any] | None: ...
+    def layer(self, name: str, required: bool = False) -> Mapping[str, Any] | None:
+        """Return a named data layer when present."""
+        ...
 
-    def climate_change_rainfall_factors(
-        self, baseline_year: int, ssp: str
-    ) -> tuple[Sequence[float], Sequence[float]]: ...
+    def climate_change_rainfall_factors(self, baseline_year: int, ssp: str) -> tuple[Sequence[float], Sequence[float]]:
+        """Return duration knots in hours and dimensionless rainfall factors."""
+        ...
 
-    def climate_change_loss_factors(self, baseline_year: int, ssp: str) -> tuple[float, float]: ...
+    def climate_change_loss_factors(self, baseline_year: int, ssp: str) -> tuple[float, float]:
+        """Return dimensionless initial and continuing loss factors."""
+        ...
 
 
 def read_arr_response(path: Path) -> ArrResponse:
-    """Use PyTUFLOW's response object; never fall back to a network request."""
+    """Load a saved ARR Data Hub response using PyTUFLOW.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        Local path to the UTF-8 ARR Data Hub JSON object.
+
+    Returns
+    -------
+    ArrResponse
+        PyTUFLOW response wrapper for the saved data.
+    """
     return _parse_arr_file(path.read_bytes())[0]
 
 
@@ -62,14 +88,32 @@ def _parse_arr_file(data: bytes) -> tuple[ArrResponse, dict[str, Any]]:
 
 
 class ArrClient(Protocol):
-    def fetch(self, config: object) -> ArrResponse: ...
+    """PyTUFLOW point API client interface used by the source adapters."""
 
-    def build_params(self, config: object) -> dict[str, Any]: ...
+    def fetch(self, config: object) -> ArrResponse:
+        """Fetch the ARR Data Hub response for the supplied configuration."""
+        ...
+
+    def build_params(self, config: object) -> dict[str, Any]:
+        """Build the API query parameters for the supplied configuration."""
+        ...
 
     base_url: str
 
 
 def validate_arr_climate(climate: tuple[int, str]) -> None:
+    """Validate the ARR climate scenario selection.
+
+    Parameters
+    ----------
+    climate : tuple of int and str
+        Calendar decade from 2030 to 2100 and exact SSP1, SSP2, SSP3 or SSP5.
+
+    Raises
+    ------
+    ValueError
+        If either part of the scenario is unsupported.
+    """
     year, ssp = climate
     if type(year) is not int or year not in range(2030, 2101, 10) or ssp not in ("SSP1", "SSP2", "SSP3", "SSP5"):
         msg = "ARR climate requires a decade from 2030 to 2100 and an exact SSP1, SSP2, SSP3 or SSP5"
@@ -85,7 +129,35 @@ def arr_point_request(
     climate: tuple[int, str] | None = None,
     max_retries: int | None = None,
 ) -> tuple[ArrClient, object]:
-    """Build the existing PyTUFLOW point request without executing it."""
+    """Build a PyTUFLOW point request configuration.
+
+    Parameters
+    ----------
+    latitude : float
+        Site latitude in decimal degrees, from -90 to 90.
+    longitude : float
+        Site longitude in decimal degrees, from -180 to 180.
+    aep : str
+        Source annual exceedance probability label.
+    duration_min : int
+        Positive event duration in minutes.
+    climate : tuple of int and str or None
+        Optional ARR climate decade and SSP label.
+    max_retries : int or None
+        Explicit retry setting, or None to use the provider default.
+
+    Returns
+    -------
+    ArrClient
+        PyTUFLOW API client.
+    object
+        Configuration for the selected point event and climate scenario.
+
+    Raises
+    ------
+    ValueError
+        If coordinates, duration or climate selection are invalid.
+    """
     if not isfinite(latitude) or not -90 <= latitude <= 90 or not isfinite(longitude) or not -180 <= longitude <= 180:
         msg = "Invalid ARR latitude/longitude"
         raise ValueError(msg)
@@ -113,13 +185,44 @@ def arr_point_request(
 def fetch_arr_response(
     latitude: float, longitude: float, *, aep: str, duration_min: int, climate: tuple[int, str] | None = None
 ) -> ArrResponse:
-    """Explicit live point request through PyTUFLOW; no temporal pattern downloads."""
+    """Fetch an ARR Data Hub point response through PyTUFLOW.
+
+    Parameters
+    ----------
+    latitude : float
+        Site latitude in decimal degrees, from -90 to 90.
+    longitude : float
+        Site longitude in decimal degrees, from -180 to 180.
+    aep : str
+        Source annual exceedance probability label.
+    duration_min : int
+        Positive event duration in minutes.
+    climate : tuple of int and str or None
+        Optional ARR climate decade and SSP label.
+
+    Returns
+    -------
+    ArrResponse
+        Response for the requested point and event. This request does not
+        download temporal patterns.
+    """
     client, config = arr_point_request(latitude, longitude, aep=aep, duration_min=duration_min, climate=climate)
     return client.fetch(config)
 
 
 def read_bom_source(path: Path) -> BomDepthSource:
-    """Use the established BoM CSV reader, not another CSV dialect parser."""
+    """Read a local BoM design rainfall CSV through the shared parser.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        Local source path.
+
+    Returns
+    -------
+    BomDepthSource
+        Parsed BoM table supporting depth access in millimetres.
+    """
     return _read_bom_ifd_csv(path)
 
 
@@ -137,7 +240,23 @@ def _arr_probability_label(aep: str) -> str:
 
 
 def arr_aep_percentage(aep: str) -> float:
-    """Admit explicit percentages and exact one-in-N probability semantics only."""
+    """Convert an explicit annual exceedance probability label to percent.
+
+    Parameters
+    ----------
+    aep : str
+        Explicit percentage or one-in-N probability, with an optional AEP suffix.
+
+    Returns
+    -------
+    float
+        Annual exceedance probability in percent, in (0, 100].
+
+    Raises
+    ------
+    ValueError
+        If the label does not express a supported probability or is out of range.
+    """
     label = _arr_probability_label(aep)
     if label.endswith("%"):
         probability = float(label[:-1])
@@ -218,7 +337,35 @@ def arf_for_curve(
     area_km2: float,
     override: float | None = None,
 ) -> dict[int, float]:
-    """Use PyTUFLOW ARF calculations, or explicitly override all factors."""
+    """Determine areal reduction factors for an IFD curve.
+
+    Parameters
+    ----------
+    response : ArrResponse or None
+        ARR Data Hub response with an ARFParams layer, required for calculated
+        factors above 1 square kilometre.
+    aep : str
+        Source probability label, adapted to PyTUFLOW notation for calculation.
+    durations : sequence of int
+        Design event durations in minutes.
+    area_km2 : float
+        Finite nonnegative catchment area in square kilometres.
+    override : float or None
+        Uniform dimensionless factor in [0, 1], or None for the default policy.
+
+    Returns
+    -------
+    dict of int to float
+        Dimensionless factors keyed by duration in minutes. An explicit override
+        takes precedence. Otherwise areas up to 1 square kilometre use unity.
+        Larger areas use PyTUFLOW ARF with frequent-event reduction disabled
+        and a zero minimum factor.
+
+    Raises
+    ------
+    ValueError
+        If area or override is invalid, or required ARR source data are missing.
+    """
     if not isfinite(area_km2) or area_km2 < 0:
         msg = "Catchment area must be finite and nonnegative"
         raise ValueError(msg)
@@ -288,10 +435,48 @@ def curve_from_arr_response(
     retrieved_utc: str | None = None,
     location: _Location | None = None,
 ) -> RainfallCurve:
-    """Use exact IFD rows without requiring TPs. CC factors multiply the 1990 IFD.
+    """Build a rainfall curve from exact ARR Data Hub IFD anchors.
 
-    Only exact source AEP/duration anchors are admitted. No TP downloads or
-    event assembly are performed; loss selection is separate.
+    Parameters
+    ----------
+    response : ArrResponse
+        ARR response providing depths, regional coefficients and scenario factors.
+    aep : str
+        Exact source annual exceedance probability label.
+    source : str
+        Source identifier to record in the resulting curve.
+    baseline_year : int, default=2030
+        Source IFD table year in the absence of a climate scenario.
+    climate : tuple of int and str or None
+        Climate decade and SSP label. A selected scenario scales the 1990
+        source table using ARR rainfall factors. Factors vary linearly in
+        log10(duration in hours) between knots and stay at the nearest
+        endpoint outside that range. This does not extend the IFD depths
+        beyond their source duration range.
+    area_km2 : float, default=0
+        Catchment area in square kilometres.
+    arf_override : float or None
+        Uniform dimensionless areal reduction factor from 0 to 1. None uses
+        the ARR calculation or the unity rule for areas up to 1 square kilometre.
+    source_sha256 : str or None
+        Optional SHA-256 digest of the source bytes.
+    source_version : str or None
+        Optional provider version recorded with the source.
+    retrieved_utc : str or None
+        Optional UTC retrieval timestamp.
+    location : Location or None
+        Optional source location.
+
+    Returns
+    -------
+    RainfallCurve
+        Exact source anchors with duration in minutes, point depth in millimetres
+        and associated areal and scenario factors. Includes source provenance.
+
+    Notes
+    -----
+    Curve construction does not require temporal-pattern selection or event
+    assembly. Loss inputs are resolved independently.
     """
     source_year = 1990 if climate is not None else baseline_year
     depths = _exact_column(response.ifd_table(source_year), aep)
@@ -331,11 +516,34 @@ def curve_from_arr_file(
     area_km2: float = 0,
     arf_override: float | None = None,
 ) -> RainfallCurve:
-    """Build an offline curve with evidence from the same bytes passed to PyTUFLOW.
+    """Build an offline rainfall curve from a saved ARR Data Hub response.
 
-    Use exact native AEP labels and the same settings as curve_from_arr_response.
-    The provider's input echo is preserved as text when available. Layer names
-    indicate availability only. Missing metadata stays absent. No live fallback.
+    Parameters
+    ----------
+    path : pathlib.Path
+        Local UTF-8 ARR Data Hub JSON file.
+    aep : str
+        Exact source annual exceedance probability label.
+    baseline_year : int, default=2030
+        Source IFD table year in the absence of a climate scenario.
+    climate : tuple of int and str or None
+        Climate decade and SSP label. A selected scenario scales the 1990
+        source table using ARR rainfall factors. Factors vary linearly in
+        log10(duration in hours) between knots and stay at the nearest
+        endpoint outside that range. This does not extend the IFD depths
+        beyond their source duration range.
+    area_km2 : float, default=0
+        Catchment area in square kilometres.
+    arf_override : float or None
+        Uniform dimensionless areal reduction factor from 0 to 1. None uses
+        the ARR calculation or the unity rule for areas up to 1 square kilometre.
+
+    Returns
+    -------
+    RainfallCurve
+        Exact anchors in minutes and millimetres, correction factors and
+        evidence from the bytes passed to PyTUFLOW. Evidence includes the
+        input coordinate echo and available layer names when supplied.
     """
     data = path.read_bytes()
     response, record = _parse_arr_file(data)
@@ -372,7 +580,33 @@ def curve_from_bom_file(
     rainfall_factors: Mapping[int, float] | None = None,
     scenario: str | None = None,
 ) -> RainfallCurve:
-    """Reuse the established BoM reader and the existing ARR ARF calculation."""
+    """Build a rainfall curve from local BoM design rainfall data.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        Local BoM design rainfall CSV.
+    aep : str
+        Source probability label.
+    response : ArrResponse or None
+        ARR response required for calculated areal reduction above
+        1 square kilometre.
+    area_km2 : float, default=0
+        Catchment area in square kilometres.
+    arf_override : float or None
+        Uniform dimensionless areal reduction factor from 0 to 1, or None
+        for the standard ARR or unity rule for the catchment area.
+    rainfall_factors : mapping or None
+        Optional dimensionless rainfall multipliers keyed by duration in minutes.
+    scenario : str or None
+        Optional scenario label to record.
+
+    Returns
+    -------
+    RainfallCurve
+        Anchors with duration in minutes, point depth in millimetres and
+        adjustment factors. Retains original BoM units and file evidence.
+    """
     ifd = cast("_BoMIFD", read_bom_source(path))
     factors = arf_for_curve(response, aep=aep, durations=ifd.durations_min, area_km2=area_km2, override=arf_override)
     curve = curve_from_bom(
@@ -407,12 +641,34 @@ def regional_storm_losses(
     *,
     continuing_loss_timing: Literal["fractional", "full_increment"] = "fractional",
 ) -> tuple[LossSpec, str]:
-    """Opt-in generic full-storm IL/CL from a single Data Hub layer.
+    """Read generic regional full-storm losses from one ARR Data Hub layer.
 
-    Read the exact NSW AEP row when NewStormLosses exists; otherwise use the
-    non-NSW summary, or the legacy summary if no current layer exists. Refuse
-    missing/ambiguous current values rather than silently fall back or
-    extrapolate NSW losses. This is not the probability-neutral burst table.
+    Parameters
+    ----------
+    response : ArrResponse
+        ARR Data Hub response with storm loss data.
+    aep : str
+        Source annual exceedance probability, used for exact row selection
+        when the NSW NewStormLosses layer is available.
+    continuing_loss_timing : {'fractional', 'full_increment'}, default='fractional'
+        Crossing-bin convention to store with the losses.
+
+    Returns
+    -------
+    LossSpec
+        Storm initial loss in millimetres and continuing loss in millimetres per hour.
+    str
+        Source layer label, including the requested AEP for the NSW layer.
+
+    Raises
+    ------
+    ValueError
+        If no appropriate layer exists or the current NSW row is absent or ambiguous.
+
+    Notes
+    -----
+    The NSW layer takes precedence. In its absence the non-NSW summary takes
+    precedence over the legacy summary. NSW values are matched without extrapolation.
     """
     current = response.layer("NewStormLosses")
     if current is not None:
@@ -449,9 +705,26 @@ def regional_storm_losses(
 def selected_preburst_ratio(
     response: ArrResponse, aep: str, duration_min: int, *, percentile: str
 ) -> tuple[float, str]:
-    """Read an exact PB ratio to point depth; no extrapolation/interpolation.
+    """Read the exact ARR ratio of preburst depth to point burst depth.
 
-    Recommended uses RecPreburst if present, otherwise Preburst50.
+    Parameters
+    ----------
+    response : ArrResponse
+        ARR Data Hub response containing source preburst tables.
+    aep : str
+        Exact source annual exceedance probability label.
+    duration_min : int
+        Exact burst duration in minutes.
+    percentile : {'recommended', '10%', '25%', '50%', '75%', '90%'}
+        Preburst layer selection. 'recommended' selects RecPreburst when
+        present and falls back to Preburst50 if the layer is absent.
+
+    Returns
+    -------
+    float
+        Dimensionless source ratio for the exact probability and duration.
+    str
+        ARR Data Hub layer used for provenance.
     """
     if percentile not in {"recommended", "10%", "25%", "50%", "75%", "90%"}:
         msg = "Unsupported ARR preburst percentile"
@@ -468,17 +741,61 @@ def selected_preburst_ratio(
 
 
 def arr_preburst_ratio(response: ArrResponse, aep: str, duration_min: int, *, percentile: str) -> float:
-    """Return only the exact source preburst ratio; use selected_preburst_ratio for provenance."""
+    """Read the exact ARR preburst ratio.
+
+    Parameters
+    ----------
+    response : ArrResponse
+        ARR Data Hub response containing source preburst tables.
+    aep : str
+        Exact source annual exceedance probability label.
+    duration_min : int
+        Exact burst duration in minutes.
+    percentile : {'recommended', '10%', '25%', '50%', '75%', '90%'}
+        Preburst layer selection. 'recommended' selects RecPreburst when
+        present and falls back to Preburst50 if the layer is absent.
+
+    Returns
+    -------
+    float
+        Dimensionless preburst depth relative to the point burst depth.
+
+    See Also
+    --------
+    selected_preburst_ratio : Return the source layer as well as the ratio.
+    """
     return selected_preburst_ratio(response, aep, duration_min, percentile=percentile)[0]
 
 
 def constant_preburst_increments(
     curve: RainfallCurve, duration_min: int, *, timestep_min: int, preburst_duration_min: int, ratio: float
 ) -> tuple[float, ...]:
-    """Construct an explicitly chosen constant-rate complete-storm prefix.
+    """Construct a constant-rate preburst prefix for a complete storm.
 
-    Uses scenario point depth, not areal depth, and never selects a duration
-    or shape automatically. The prefix is gross rain before loss accounting.
+    Parameters
+    ----------
+    curve : RainfallCurve
+        Design rainfall curve supplying scenario-adjusted point depths.
+    duration_min : int
+        Burst duration in minutes, matching an exact curve anchor.
+    timestep_min : int
+        Positive interval in minutes.
+    preburst_duration_min : int
+        Preburst duration in minutes, a positive integer multiple of the timestep.
+    ratio : float
+        Finite nonnegative ratio of preburst depth to point burst depth.
+
+    Returns
+    -------
+    tuple of float
+        Equal gross rainfall depths in millimetres. The total is the scenario
+        point burst depth multiplied by the preburst ratio.
+
+    Raises
+    ------
+    ValueError
+        If timing or ratio is invalid, the burst anchor is absent, or the
+        computed preburst depth is nonfinite.
     """
     if (
         type(timestep_min) is not int
@@ -505,7 +822,27 @@ def constant_preburst_increments(
 
 
 def apply_arr_loss_factors(response: ArrResponse, losses: EventLosses, climate: tuple[int, str]) -> EventLosses:
-    """Apply source factors to baseline user-supplied IL/CL before PB reduction."""
+    """Attach ARR climate factors to baseline losses before preburst reduction.
+
+    Parameters
+    ----------
+    response : ArrResponse
+        ARR Data Hub response supplying separate initial and continuing loss factors.
+    losses : EventLosses
+        Baseline user losses with no additional climate loss factors.
+    climate : tuple of int and str
+        ARR climate decade and SSP label.
+
+    Returns
+    -------
+    EventLosses
+        Losses with dimensionless factors and source provenance attached.
+
+    Raises
+    ------
+    ValueError
+        If the climate selection is invalid or additional loss factors already apply.
+    """
     validate_arr_climate(climate)
     if (
         losses.climate_factors_source is not None
@@ -587,7 +924,35 @@ def arr_event_losses(
     duration: int,
     timestep: int,
 ) -> EventLosses:
-    """Resolve the same explicit loss configuration for single and batch workflows."""
+    """Resolve ARR loss and preburst options shared by single and batch workflows.
+
+    Parameters
+    ----------
+    data : dict
+        Explicit event loss settings and optional ARR regional loss, preburst
+        and climate loss factor options.
+    response : ArrResponse or None
+        Source response required for selected ARR data options.
+    climate : tuple of int and str or None
+        ARR climate decade and SSP label if climate loss factors are requested.
+    curve : RainfallCurve
+        Source curve providing the AEP label and point depth for preburst options.
+    duration : int
+        Burst duration in minutes.
+    timestep : int
+        Rainfall increment interval in minutes.
+
+    Returns
+    -------
+    EventLosses
+        Resolved loss mode and specification with any preburst and climate inputs.
+
+    Raises
+    ------
+    ValueError
+        If requested source data or required options are missing, incompatible
+        or invalid.
+    """
     data = dict(data)
     regional = data.pop("arr_regional_losses", False)
     if not isinstance(regional, bool):

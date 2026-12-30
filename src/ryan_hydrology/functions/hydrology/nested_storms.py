@@ -1,7 +1,14 @@
-"""Experimental nested-frequency storm construction from explicit rainfall-depth curves.
+"""Construct experimental nested-frequency storms from rainfall-depth curves.
 
-No source download, model execution, or implicit IFD extrapolation. Rainfall
-depths are mm, durations and timesteps are integer minutes.
+Rainfall depths are in millimetres. Durations and timesteps are integer
+minutes. Source downloads, model execution and IFD extrapolation are outside
+this module.
+
+Examples
+--------
+>>> curve = RainfallCurve("1%", "synthetic", (DepthAnchor(5, 4.0), DepthAnchor(10, 6.0)))
+>>> generate_storm(curve, 10, timestep_min=5, loading="BL").gross_mm
+(2.0, 4.0)
 """
 
 from __future__ import annotations
@@ -61,6 +68,7 @@ class DepthAnchor:
     rainfall_factor: float = 1.0
 
     def __post_init__(self) -> None:
+        """Validate the source data and adjustment factors."""
         _minutes(self.duration_min, "Anchor duration")
         _nonnegative(self.point_depth_mm, "Point depth")
         _arf(self.arf)
@@ -71,9 +79,11 @@ class DepthAnchor:
 
     @property
     def scenario_point_mm(self) -> float:
+        """Return the scenario point rainfall in millimetres."""
         return self.point_depth_mm * self.rainfall_factor
 
     def adjusted_mm(self, arf_override: float | None = None) -> float:
+        """Return scenario rainfall in millimetres after areal reduction."""
         return self.scenario_point_mm * (self.arf if arf_override is None else _arf(arf_override))
 
 
@@ -146,6 +156,7 @@ class RainfallCurve:
     region_labels: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self) -> None:
+        """Validate the source data and adjustment factors."""
         if not self.aep.strip() or not self.source.strip() or not self.anchors:
             msg = "Rainfall curve requires AEP, source and anchors"
             raise ValueError(msg)
@@ -186,6 +197,7 @@ class EventLosses:
     climate_factors_source: str | None = None
 
     def __post_init__(self) -> None:
+        """Validate the source data and adjustment factors."""
         _nonnegative(self.initial_loss_factor, "IL factor")
         _nonnegative(self.continuing_loss_factor, "CL factor")
         if not isfinite(self.proportional_loss_fraction) or not 0 <= self.proportional_loss_fraction <= 1:
@@ -239,6 +251,8 @@ class EventLosses:
 
 @dataclass(frozen=True, slots=True)
 class DepthCheck:
+    """Record the target and maximum rolling depths in millimetres."""
+
     duration_min: int
     target_mm: float
     maximum_rolling_mm: float
@@ -246,6 +260,8 @@ class DepthCheck:
 
 @dataclass(frozen=True, slots=True)
 class StormResult:
+    """Record the generated rainfall series, source factors and depth checks."""
+
     curve: RainfallCurve
     duration_min: int
     timestep_min: int
@@ -261,6 +277,7 @@ class StormResult:
 
     @property
     def burst_total_mm(self) -> float:
+        """Return gross burst depth in millimetres, excluding preburst."""
         return fsum(self.gross_mm[self.preburst_intervals :])
 
 
@@ -342,11 +359,47 @@ def generate_storm(
     arf_override: float | None = None,
     losses: EventLosses | None = None,
 ) -> StormResult:
-    """Generate a nested burst, with optional complete storm or explicit excess.
+    """Generate a nested burst, optionally with preburst and rainfall excess.
 
-    Reorder duration-derived increments, not an intensity-ranked substitute.
-    Rolling-depth checks are reported rather than silently correcting inputs.
-    The source curve and all applied factors remain attached to the result.
+    Parameters
+    ----------
+    curve : RainfallCurve
+        Source IFD anchors with point depths in millimetres and separate
+        rainfall and areal reduction factors.
+    duration_min : int
+        Target burst duration in minutes, matching an exact source anchor.
+    timestep_min : int, default=1
+        Positive interval in minutes. It must divide the target duration and
+        be at least the shortest duration in the source curve.
+    loading : {'FL', 'ML', 'BL'}, default='ML'
+        Place incremental depths in front-, middle- or back-loaded order.
+    arf_override : float or None
+        Replacement dimensionless areal reduction factor in [0, 1] for all
+        durations, or None to use the source factors.
+    losses : EventLosses or None
+        Optional loss mode and coefficients with explicit preburst assumptions.
+
+    Returns
+    -------
+    StormResult
+        Gross and optional excess rainfall in millimetres per interval.
+        Includes source and factor provenance, preburst information, and maximum
+        rolling depths for source durations divisible by the timestep.
+
+    Raises
+    ------
+    ValueError
+        If timing, curve coverage, factor or loading is invalid, adjusted
+        cumulative depths decrease, or the loss calculation has invalid inputs.
+    ArithmeticError
+        If interpolation produces a negative increment or burst mass balance fails.
+
+    Notes
+    -----
+    The method linearly interpolates adjusted cumulative depth on duration
+    and reorders the resulting duration-derived increments according to the
+    selected loading. Rolling-depth checks quantify differences from the
+    input anchors.
     """
     burst, checks, target = _burst(curve, duration_min, timestep_min, loading, arf_override)
     if losses is None:
@@ -374,18 +427,30 @@ def generate_storm(
 
 
 class BomProbability(Protocol):
+    """Identify a probability in the source BoM table."""
+
     @property
-    def label(self) -> str: ...
+    def label(self) -> str:
+        """Return the exact source probability label."""
+        ...
 
 
 class BomDepthSource(Protocol):
-    @property
-    def probabilities(self) -> Sequence[BomProbability]: ...
+    """Represent the BoM depth interface used by the rainfall adapter."""
 
     @property
-    def durations_min(self) -> Sequence[int]: ...
+    def probabilities(self) -> Sequence[BomProbability]:
+        """Return the probabilities available in the source table."""
+        ...
 
-    def depth_mm_at(self, duration_min: int, probability: Any, *, convert_intensity: bool) -> object: ...
+    @property
+    def durations_min(self) -> Sequence[int]:
+        """Return the durations available in the source table in minutes."""
+        ...
+
+    def depth_mm_at(self, duration_min: int, probability: Any, *, convert_intensity: bool) -> object:
+        """Return source rainfall depth in millimetres."""
+        ...
 
 
 def curve_from_bom(
@@ -397,9 +462,38 @@ def curve_from_bom(
     rainfall_factors: Mapping[int, float] | None = None,
     scenario: str | None = None,
 ) -> RainfallCurve:
-    """Adapt the existing parsed BoM IFD object; no second CSV parser.
+    """Adapt a parsed BoM IFD table to a rainfall depth curve.
 
-    None means unity factors; a provided factor table must cover every anchor.
+    Parameters
+    ----------
+    ifd : BomDepthSource
+        BoM intensity-frequency-duration table supporting conversion of source
+        intensities to depth in millimetres.
+    aep : str
+        Exact probability label in the source table.
+    source : str
+        Identifier for the BoM source.
+    arf_by_duration : mapping or None
+        Dimensionless areal reduction factors keyed by duration in minutes.
+        A supplied mapping must cover every source duration. None uses unity.
+    rainfall_factors : mapping or None
+        Positive dimensionless rainfall multipliers keyed by duration in
+        minutes. A supplied mapping must cover every source duration. None uses unity.
+    scenario : str or None
+        Scenario label associated with the supplied factors, if applicable.
+
+    Returns
+    -------
+    RainfallCurve
+        BoM point depths ordered by source duration with provenance and
+        adjustment factors attached.
+
+    Raises
+    ------
+    ValueError
+        If the source probability does not match uniquely or an anchor is invalid.
+    KeyError
+        If a supplied factor mapping omits a source duration.
     """
     probabilities = tuple(item for item in ifd.probabilities if item.label == aep)
     if len(probabilities) != 1:
@@ -421,39 +515,75 @@ class ArrEvent(Protocol):
     """Structural subset of PyTUFLOW's public EventResult."""
 
     @property
-    def aep_name(self) -> str: ...
+    def aep_name(self) -> str:
+        """Return the exact event probability label."""
+        ...
 
     @property
-    def duration(self) -> float: ...
+    def duration(self) -> float:
+        """Return the burst duration in minutes."""
+        ...
 
     @property
-    def depth_point(self) -> float: ...
+    def depth_point(self) -> float:
+        """Return point rainfall depth in millimetres."""
+        ...
 
     @property
-    def depth_areal(self) -> float: ...
+    def depth_areal(self) -> float:
+        """Return areal rainfall depth in millimetres."""
+        ...
 
     @property
-    def arf(self) -> float: ...
+    def arf(self) -> float:
+        """Return the dimensionless areal reduction factor."""
+        ...
 
     @property
-    def cc_scenario(self) -> str | None: ...
+    def cc_scenario(self) -> str | None:
+        """Return the upstream climate scenario label when available."""
+        ...
 
     @property
-    def initial_loss(self) -> float: ...
+    def initial_loss(self) -> float:
+        """Return the initial loss in millimetres."""
+        ...
 
     @property
-    def continuing_loss(self) -> float: ...
+    def continuing_loss(self) -> float:
+        """Return the continuing loss in millimetres per hour."""
+        ...
 
     @property
-    def preburst(self) -> object | None: ...
+    def preburst(self) -> object | None:
+        """Return the upstream preburst data if present."""
+        ...
 
 
 def curves_from_arr(events: Iterable[ArrEvent], *, source: str) -> tuple[RainfallCurve, ...]:
-    """Adapt already assembled ARR events for ONE site, preserving scenario and ARF.
+    """Build rainfall curves for one site from assembled PyTUFLOW ARR events.
 
-    Upstream point depths already include scenario rainfall changes. Required
-    IFD anchors must be supplied even if no ensemble TP exists at that duration.
-    Do not pass a mixture of sites. Inconsistent areal depths are rejected.
+    Parameters
+    ----------
+    events : iterable of ArrEvent
+        Events from one site with durations in integer minutes, point and
+        areal depths in millimetres, and dimensionless ARFs. Supply all
+        necessary source anchors, including durations without ensemble patterns.
+    source : str
+        Identifier for the source of the event records.
+
+    Returns
+    -------
+    tuple of RainfallCurve
+        A curve per exact source AEP label and scenario in encounter order,
+        with anchors sorted by duration. Upstream scenario factors are already
+        included in the point depths.
+
+    Raises
+    ------
+    ValueError
+        If no events are provided, anchor inputs are invalid or point depth
+        and ARF disagree with the reported areal depth.
     """
     groups: dict[tuple[str, str | None], list[DepthAnchor]] = {}
     for event in events:
@@ -483,10 +613,25 @@ def curves_from_arr(events: Iterable[ArrEvent], *, source: str) -> tuple[Rainfal
 
 
 def burst_losses_from_arr(event: ArrEvent) -> EventLosses:
-    """Reuse an upstream burst IL/CL, with no repeat CC or PB adjustment.
+    """Reuse the initial and continuing losses of an assembled ARR burst event.
 
-    Complete-storm events require a deliberately selected prefix at the nested
-    timestep, not an arbitrary ensemble preburst TP.
+    Parameters
+    ----------
+    event : ArrEvent
+        PyTUFLOW burst event with initial loss in millimetres and continuing
+        loss in millimetres per hour. The upstream losses already incorporate
+        its climate and preburst adjustments.
+
+    Returns
+    -------
+    EventLosses
+        Burst loss selection with upstream scenario provenance.
+
+    Raises
+    ------
+    ValueError
+        If the event has explicit preburst or its loss values are invalid.
+        A complete storm requires a chosen preburst prefix at the nested timestep.
     """
     if event.preburst is not None:
         msg = "ARR event has explicit preburst; supply complete-storm EventLosses with a chosen prefix"
@@ -499,10 +644,30 @@ def burst_losses_from_arr(event: ArrEvent) -> EventLosses:
 
 
 def write_tuflow_csv(path: Path, storms: Mapping[str, StormResult], *, kind: Literal["gross", "excess"]) -> None:
-    """Exclusive-create workbook-shaped candidate RF CSV (not native qualified).
+    """Write candidate rainfall increments to a new workbook-shaped CSV.
 
-    Time in hours; mm per interval; leading/trailing zero, then blank for
-    shorter storms. Gross and excess are deliberately separate choices.
+    Parameters
+    ----------
+    path : pathlib.Path
+        Destination path. The output is created exclusively.
+    storms : mapping of str to StormResult
+        Named storms on one common timestep. Column names must be nonblank
+        and unique after trimming and case folding. Time is reserved.
+    kind : {'gross', 'excess'}
+        Which rainfall increment series to export.
+
+    Raises
+    ------
+    ValueError
+        If storm names, timestep, kind or rainfall series are invalid.
+    FileExistsError
+        If the destination already exists.
+
+    Notes
+    -----
+    Time is in hours and rainfall is in millimetres per interval. Leading and
+    trailing zero values bracket each storm. Shorter storms have blank cells
+    after their trailing zero. This output has no native TUFLOW qualification.
     """
     names = {name.strip().casefold() for name in storms}
     if not storms or "" in names or "time" in names:

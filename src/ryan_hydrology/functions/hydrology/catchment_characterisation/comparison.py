@@ -1,4 +1,13 @@
-"""Portable planar-area comparison arithmetic for optional physical QA."""
+"""Compare planar catchment areas for physical quality assurance.
+
+Supply areas from one projected coordinate reference system with metre units.
+
+Examples
+--------
+>>> comparison = compare_areas(75.0, 75.0, 50.0)
+>>> (comparison.extra_m2, comparison.missed_m2, comparison.iou)
+(25.0, 25.0, 0.5)
+"""
 
 import math
 from dataclasses import dataclass
@@ -20,7 +29,29 @@ class AreaComparison:
 
 
 def compare_areas(reference_m2: float, derived_m2: float, intersection_m2: float) -> AreaComparison:
-    """Compare nonempty polygons measured on one projected metre CRS."""
+    """Compare nonempty polygons measured in one projected metre CRS.
+
+    Parameters
+    ----------
+    reference_m2 : float
+        Positive reference polygon area in square metres.
+    derived_m2 : float
+        Positive derived polygon area in square metres.
+    intersection_m2 : float
+        Polygon overlap area in square metres, from zero to the smaller area.
+
+    Returns
+    -------
+    AreaComparison
+        Intersection, union, extra, missed and symmetric difference in square
+        metres, signed percentage area difference relative to the reference,
+        and dimensionless intersection-over-union.
+
+    Raises
+    ------
+    ValueError
+        If inputs are invalid or a derived area or percentage is nonfinite.
+    """
     if not all(math.isfinite(v) for v in (reference_m2, derived_m2, intersection_m2)):
         msg = "Nonfinite comparison areas"
         raise ValueError(msg)
@@ -47,7 +78,29 @@ def compare_areas(reference_m2: float, derived_m2: float, intersection_m2: float
 
 
 def exceeds_review_limits(comparison: AreaComparison, *, max_abs_area_difference_pct: float, min_iou: float) -> bool:
-    """Explicit owner-supplied review limits, not engineering approval criteria."""
+    """Check catchment area and overlap against supplied review limits.
+
+    Parameters
+    ----------
+    comparison : AreaComparison
+        Valid comparison of reference and derived areas in square metres.
+    max_abs_area_difference_pct : float
+        Maximum permitted absolute area difference as a nonnegative percentage
+        relative to the reference area.
+    min_iou : float
+        Minimum permitted dimensionless intersection-over-union, in [0, 1].
+
+    Returns
+    -------
+    bool
+        True if the absolute area difference exceeds its limit or overlap
+        falls below its limit. Exact equality satisfies either limit.
+
+    Raises
+    ------
+    ValueError
+        If either limit is outside its range or nonfinite.
+    """
     if not math.isfinite(max_abs_area_difference_pct) or max_abs_area_difference_pct < 0:
         msg = "Invalid maximum absolute area difference"
         raise ValueError(msg)
