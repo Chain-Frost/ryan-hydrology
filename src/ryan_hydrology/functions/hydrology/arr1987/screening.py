@@ -102,6 +102,7 @@ def candidate_methods(regions: tuple[str, ...]) -> tuple[str, ...]:
 
     Examples
     --------
+    >>> from ryan_hydrology.functions.hydrology.arr1987.screening import candidate_methods
     >>> candidate_methods(("unknown",))
     ()
     """

@@ -92,7 +92,9 @@ def rainfall_requests(
 
     Examples
     --------
-    >>> from .screening import Quantity
+    >>> from ryan_hydrology.functions.hydrology.arr1987.catalogue import METHODS
+    >>> from ryan_hydrology.functions.hydrology.arr1987.screening import Quantity, Review
+    >>> from ryan_hydrology.functions.hydrology.arr1987.rainfall import rainfall_requests
     >>> method = METHODS["ARR1987_PILBARA_PRM"]
     >>> review = Review(
     ...     "trial", ("pilbara",), "confirmed", "region review",

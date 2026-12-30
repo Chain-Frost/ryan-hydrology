@@ -454,6 +454,7 @@ def review_from_geometry_row(
 
     Examples
     --------
+    >>> from ryan_hydrology.functions.hydrology.kimberley_screening import review_from_geometry_row
     >>> review = review_from_geometry_row(
     ...     {"catchment_id": "trial"}, region="central_kimberley",
     ...     region_reference="review", physical_class="rugged_inland",

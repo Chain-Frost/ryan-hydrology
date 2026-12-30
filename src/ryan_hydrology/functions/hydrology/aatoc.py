@@ -184,6 +184,7 @@ def annualise_closure(
 
     Examples
     --------
+    >>> from ryan_hydrology.functions.hydrology.aatoc import FrequencyDuration, annualise_closure
     >>> points = [FrequencyDuration(1.0, 2.0, "synthetic event")]
     >>> result = annualise_closure(
     ...     points, basis="event_rate", rare_tail_hours=2.0,

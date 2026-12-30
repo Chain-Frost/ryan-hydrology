@@ -297,6 +297,7 @@ def required_rainfall_events(frequency: int, frequency_kind: str = "ARI_year") -
 
     Examples
     --------
+    >>> from ryan_hydrology.functions.hydrology.wheatbelt_screening import required_rainfall_events
     >>> required_rainfall_events(100)
     ((720, 20), (720, 50), (1440, 50))
     """

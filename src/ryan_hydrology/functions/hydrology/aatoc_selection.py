@@ -122,6 +122,7 @@ def annualisation_policy(
 
     Examples
     --------
+    >>> from ryan_hydrology.functions.hydrology.aatoc_selection import annualisation_policy
     >>> annualisation_policy("upper_median").statistic.value
     'median_upper'
     """
@@ -191,6 +192,8 @@ def select_critical_durations(
 
     Examples
     --------
+    >>> from ryan_hydrology.functions.hydrology.roadway_closure import EventIdentity
+    >>> from ryan_hydrology.functions.hydrology.aatoc_selection import DesignEvent, select_critical_durations
     >>> identity = EventIdentity("event", "road", tp="TP01", source_directory="trial")
     >>> event = DesignEvent(0.1, 2.0, identity, 1.0, False, "reviewed threshold")
     >>> selection, = select_critical_durations(

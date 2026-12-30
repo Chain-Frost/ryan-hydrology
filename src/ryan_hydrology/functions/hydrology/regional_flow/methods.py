@@ -181,6 +181,7 @@ def partial_series_aep_percent(ari: int) -> float:
 
     Examples
     --------
+    >>> from ryan_hydrology.functions.hydrology.regional_flow.methods import partial_series_aep_percent
     >>> round(partial_series_aep_percent(20), 3)
     4.877
     """
@@ -219,6 +220,7 @@ def frequency_factor(method: Method, ari: int, area_km2: float) -> tuple[float, 
 
     Examples
     --------
+    >>> from ryan_hydrology.functions.hydrology.regional_flow.methods import METHODS, frequency_factor
     >>> frequency_factor(METHODS[0], 50, 1000)[0]
     1.88
     """
@@ -310,6 +312,7 @@ def coordinates(c: Catchment, prefix: str) -> tuple[float, float]:
 
     Examples
     --------
+    >>> from ryan_hydrology.functions.hydrology.regional_flow.methods import Catchment, coordinates
     >>> c = Catchment({
     ...     "coordinate_crs": "EPSG:4326", "centroid_lat_deg": "-22.5",
     ...     "centroid_lon_deg": "118.5"
@@ -387,6 +390,7 @@ def calculate(  # noqa: C901 - retain the benchmarked validation and calculation
     At A=1000 km², S=2 m/km and L=50 km, the effective shape is 2.5.
     Table 3 gives Q50/Q20 = 1.88 at this area.
 
+    >>> from ryan_hydrology.functions.hydrology.regional_flow.methods import Catchment, METHODS, calculate
     >>> c = Catchment({
     ...     "area_km2": "1000", "mainstream_length_km": "50", "eas_m_per_km": "2",
     ...     "coordinate_crs": "EPSG:4326", "centroid_lat_deg": "-22.5",

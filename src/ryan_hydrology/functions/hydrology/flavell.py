@@ -73,6 +73,8 @@ def leinster(review: g.Review, method: str, ari: int, *, fringe_reference: str =
     At A=4 km², L=4 km and S=9 m/km, the slope predictor is 12 and the
     effective shape is 4. The slope branch uses equation 34 for 10 years.
 
+    >>> from ryan_hydrology.functions.hydrology import leinster_screening as g
+    >>> from ryan_hydrology.functions.hydrology.flavell import leinster
     >>> review = g.Review(
     ...     "trial", 4, 4, "geometry review", "leinster",
     ...     "representative_incised_channel", "physical review", 9,

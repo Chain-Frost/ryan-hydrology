@@ -181,6 +181,9 @@ def assess_trafficability(
 
     Examples
     --------
+    >>> from ryan_hydrology.functions.hydrology.roadway_closure import (
+    ...     EventIdentity, HydraulicSeries, TrafficabilityPolicy, assess_trafficability,
+    ... )
     >>> series = HydraulicSeries(EventIdentity("trial", "road"), (0, 1, 2), depth=(0, 2, 0))
     >>> policy = TrafficabilityPolicy("depth", 1.0, "synthetic threshold")
     >>> assess_trafficability(series, policy, max_gap_hours=1.0).result.total_hours
@@ -243,6 +246,9 @@ def assess_explicit_state(
 
     Examples
     --------
+    >>> from ryan_hydrology.functions.hydrology.roadway_closure import (
+    ...     EventIdentity, HydraulicSeries, assess_explicit_state,
+    ... )
     >>> series = HydraulicSeries(EventIdentity("trial", "road"), (0, 1, 3))
     >>> assess_explicit_state(
     ...     series, (False, True, False), policy_description="synthetic state",
