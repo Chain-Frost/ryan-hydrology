@@ -53,7 +53,7 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
-      - uses: Chain-Frost/ryan-tools/.github/actions/specialist-wheel@cfc005fc9666f104c13612895620a5b3c3fd35c3
+      - uses: Chain-Frost/ryan-tools/.github/actions/specialist-wheel@63bb11e8e55ff9bb0d8120711203434f5cb31575
   minimum:
     name: Installed import
     runs-on: ubuntu-latest
@@ -122,9 +122,12 @@ jobs:
       - name: Verify provider after resolution
         working-directory: .support
         run: python repo-scripts/vendor_pytuflow_wheel.py --installed
-      - uses: Chain-Frost/ryan-tools/.github/actions/specialist-runtime@def877c0a33a3e2618aacbebae3c2731bcf52449
+      - uses: Chain-Frost/ryan-tools/.github/actions/specialist-runtime@63bb11e8e55ff9bb0d8120711203434f5cb31575
         with:
           python: ${{ matrix.python }}
+          validation-first: >-
+            tests/test_bom_ifd.py
+            tests/functions/hydrology/test_event_frequency.py
   typing:
     name: Strict typing
     runs-on: windows-latest
