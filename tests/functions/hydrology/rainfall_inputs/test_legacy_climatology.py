@@ -12,6 +12,7 @@ import pytest
 from ryan_hydrology.functions.hydrology.rainfall_inputs import Event, IFDRow, Location, Receipt, climatology
 from ryan_hydrology.functions.hydrology.rainfall_inputs.climatology import (
     MARContext,
+    MARResult,
     qualify_point_mar,
     read_mar_catchment,
 )
@@ -150,7 +151,7 @@ def test_station_mar_keeps_record_identity(tmp_path: Path) -> None:
     path.write_text("synthetic station statistic")
     r = receipt(path)
 
-    def run(context: MARContext, value: float = 236.4, years: float | None = 116, r: Receipt = r):
+    def run(context: MARContext, value: float = 236.4, years: float | None = 116, r: Receipt = r) -> MARResult:
         return qualify_point_mar(
             value,
             r,
@@ -213,7 +214,7 @@ def test_grid_receipt_and_missing_optional_reader(tmp_path: Path, monkeypatch: p
     )
     r = receipt(grid, ctx)
 
-    def run():
+    def run() -> MARResult:
         return read_mar_catchment(grid, geometry, r, actual=ctx, required=ctx, as_of=AS_OF, max_age_days=0)
 
     def absent(name: str) -> SimpleNamespace:
