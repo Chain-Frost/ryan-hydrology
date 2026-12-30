@@ -6,10 +6,16 @@ import hashlib
 from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from ryan_hydrology.bom_ifd import ARRFormatError, BoMIFD, parse_bom_ifd_csv, read_bom_ifd_csv
+from ryan_hydrology.functions.hydrology.rainfall_loss_screening import (
+    LossSpec,
+    ScreeningStatus,
+    screen_bom_ifd,
+)
 
 
 def _csv(*, all_design: bool = False, unit: str = "mm") -> bytes:
@@ -84,6 +90,50 @@ def test_intensity_is_not_implicitly_converted() -> None:
     assert result.depth_mm_at(90, p, convert_intensity=True) == Decimal("27.75")
     with pytest.raises(ARRFormatError, match="contradicts"):
         parse_bom_ifd_csv(_csv(unit="mm/h"), source_unit="mm")
+
+
+def test_adjusted_ifd_intensity_crosses_initial_loss_bound() -> None:
+    source = parse_bom_ifd_csv(_csv(unit="mm/h"))
+
+    # 18.5 mm/h times 1.5 h = 27.75 mm. Its product with a 0.5 ARF and a
+    # 2.0 multiplier is unchanged. With a 1.5 multiplier it is 20.8125 mm.
+    # Using a one-bin pattern and zero CL isolates the adopted rainfall depth.
+    class Provider:
+        def patterns(self, duration: int, aep_name: str, output_notation: str = "aep") -> list[object]:
+            assert (duration, aep_name, output_notation) == (90, "1%", "aep")
+            return [
+                SimpleNamespace(event_id=1, tp_number=1, timestep=90, increments=[100], source="point", region="west")
+            ]
+
+    losses = {"1%": LossSpec(10, continuing_loss_mm_per_hour=0)}
+    (baseline,) = screen_bom_ifd(
+        source, losses_by_aep=losses, durations_min=(90,), aeps=("1%",), temporal_patterns=Provider()
+    )
+    assert (baseline.aep, baseline.duration_min, baseline.status) == ("1%", 90, ScreeningStatus.POSITIVE)
+    assert baseline.excess_mm == pytest.approx(17.75, abs=1e-12, rel=0)
+
+    for multiplier, expected_mm in ((2.0, 17.75), (1.5, 10.8125)):
+        (result,) = screen_bom_ifd(
+            source,
+            losses_by_aep=losses,
+            durations_min=(90,),
+            aeps=("1%",),
+            temporal_patterns=Provider(),
+            arf_by_event={("1%", 90): 0.5},
+            rainfall_multiplier=multiplier,
+        )
+        assert (result.aep, result.duration_min, result.status) == ("1%", 90, ScreeningStatus.POSITIVE)
+        assert result.excess_mm == pytest.approx(expected_mm, abs=1e-12, rel=0)
+
+    (boundary,) = screen_bom_ifd(
+        source,
+        losses_by_aep={"1%": LossSpec(27.75, continuing_loss_mm_per_hour=0)},
+        durations_min=(90,),
+        aeps=("1%",),
+    )
+    assert (boundary.status, boundary.excess_mm) == (ScreeningStatus.ZERO, 0)
+    with pytest.raises(ValueError, match="ARF"):
+        screen_bom_ifd(source, losses_by_aep={}, durations_min=(90,), aeps=("1%",), arf_by_event={})
 
 
 @pytest.mark.parametrize(
