@@ -65,8 +65,9 @@ fraction and percent conversions. Install `ryan-hydrology[analysis]` for the reg
 ## Discover offline recipes
 
 The base wheel ships a [capability catalogue](src/ryan_hydrology/capabilities.json) for
-BoM design rainfall, annual event-frequency conversions and threshold closure intervals.
-Read it without installing any extras.
+BoM design rainfall, annual event-frequency conversions, rainfall loss screening,
+threshold closure intervals, annualisation, and nested storm provenance. Read the
+catalogue without installing any extras.
 
 ```python
 import json
@@ -76,8 +77,9 @@ catalogue = json.loads(files("ryan_hydrology").joinpath("capabilities.json").rea
 ```
 
 Each entry gives the import path, input and output units, applicability limits,
-and a runnable recipe with its expected result. The installed-wheel smoke check
-runs the examples on synthetic inputs without network access.
+a runnable recipe with its expected result, and any extra needed to run it.
+Installed-wheel smoke checks run base recipes in a clean environment and all recipes
+with the `full` extra. They use synthetic inputs and run without network access.
 
 ## Optional features
 

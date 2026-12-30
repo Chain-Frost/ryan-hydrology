@@ -182,5 +182,97 @@
     "expected": "One observed closure from 0.5 h to 1.5 h for a total of 1.0 h, with both crossing times observed or interpolated.",
     "requires": [],
     "native": false
+  },
+  {
+    "id": "rainfall.rainfall_excess_increments",
+    "module": "ryan_hydrology.functions.hydrology.rainfall_loss_screening",
+    "function": "rainfall_excess_increments",
+    "title": "Compute rainfall excess by applying initial and continuing losses",
+    "keywords": [
+      "rainfall excess",
+      "rainfall loss",
+      "initial loss",
+      "continuing loss",
+      "hyetograph",
+      "IL/CL"
+    ],
+    "inputs": {
+      "steps": "Chronological pairs of rainfall depth in mm (finite and nonnegative) and each interval's duration in minutes (finite and positive).",
+      "losses": "LossSpec with finite nonnegative initial_loss_mm and exactly one of finite nonnegative continuing_loss_mm_per_hour or a dimensionless runoff_coefficient in [0, 1].",
+      "continuing_loss_timing": "LossSpec option 'fractional' (default) or 'full_increment' sets the continuing-loss duration in the interval where initial loss is exhausted."
+    },
+    "result": {
+      "increments_mm": "Tuple of excess rainfall depths in millimetres in the original interval order."
+    },
+    "limits": "Select burst or complete-storm initial loss to match the supplied rainfall. Preburst adjustment is explicit. The crossing-bin conventions are for screening and have not been qualified against native TUFLOW accounting. No routing or discharge is calculated.",
+    "example": "from ryan_hydrology.functions.hydrology.rainfall_loss_screening import (\n    LossSpec,\n    rainfall_excess_increments,\n)\n\nsteps = [(2.0, 30.0), (4.0, 30.0)]\nlosses = LossSpec(initial_loss_mm=4.0, continuing_loss_mm_per_hour=2.0)\nassert rainfall_excess_increments(steps, losses) == (0.0, 1.5)",
+    "expected": "The two 30-minute bins have 0.0 mm and 1.5 mm excess, respectively, with the default fractional continuing-loss timing.",
+    "requires": [],
+    "native": false
+  },
+  {
+    "id": "closure.annualise_closure",
+    "module": "ryan_hydrology.functions.hydrology.aatoc",
+    "function": "annualise_closure",
+    "title": "Integrate road closure durations across a frequency curve",
+    "keywords": [
+      "road closure",
+      "annualised road closure",
+      "annualized road closure",
+      "annual average time of closure",
+      "AATOC",
+      "hours per year"
+    ],
+    "inputs": {
+      "points": "At least one FrequencyDuration with a distinct nonnegative frequency in the selected basis, nonnegative finite closure duration in hours, and source provenance. Use qualified, uncensored durations.",
+      "basis": "'annual_maximum_aep' expects a fractional AEP in [0, 1]. 'event_rate' expects exceedances per year. 'poisson_aep' expects a fractional AEP in [0, 1) and transforms it to events per year under a Poisson model.",
+      "rare_tail_hours": "Explicit finite nonnegative closure duration in hours at frequency zero, or None to leave an uncovered rare tail.",
+      "frequent_zero_cutoff": "Frequency where closure reaches zero, at or beyond the last point. Use fractional AEP for annual_maximum_aep and events/year for both rate-based integrations, including poisson_aep. None leaves the frequent tail uncovered unless annual-maximum AEP already reaches 1.",
+      "method_provenance": "Nonempty method and assumption description."
+    },
+    "result": {
+      "integrated_hours_per_year": "Trapezoidal integral of closure duration over the covered frequency range, in hours per year.",
+      "contributions": "Per-range bounds, endpoint durations and hours-per-year contributions.",
+      "complete": "True when both tails are covered, whether by the input points or declared endpoints.",
+      "integration_units": "Fractional AEP or events per year, depending on basis."
+    },
+    "limits": "Complete coverage requires defensible tail assumptions. Annual-maximum AEP represents one annual-maximum event per year. Event-rate methods estimate additive event closure hours. Interpreting them as unique road closure hours additionally requires nonoverlapping events. Censored or incomplete event durations do not qualify.",
+    "example": "from math import isclose\n\nfrom ryan_hydrology.functions.hydrology.aatoc import FrequencyDuration, annualise_closure\n\nresult = annualise_closure(\n    [FrequencyDuration(0.2, 8, \"synthetic rare\"), FrequencyDuration(0.6, 4, \"synthetic frequent\")],\n    basis=\"annual_maximum_aep\",\n    rare_tail_hours=10,\n    frequent_zero_cutoff=1,\n    method_provenance=\"Synthetic linear closure curve\",\n)\nassert result.complete\nassert isclose(result.integrated_hours_per_year, 5.0)\nassert result.integration_units == \"fractional AEP\"",
+    "expected": "The linearly decreasing annual-maximum closure curve integrates to 5.0 h/year with both tails covered.",
+    "requires": [],
+    "native": false
+  },
+  {
+    "id": "rainfall.write_tuflow_bundle",
+    "module": "ryan_hydrology.functions.hydrology.nested_storm_tuflow",
+    "function": "write_tuflow_bundle",
+    "title": "Export a nested design storm with verified rainfall provenance",
+    "keywords": [
+      "nested storm",
+      "storm provenance",
+      "rainfall provenance",
+      "rainfall adjustment",
+      "ARF",
+      "climate change",
+      "preburst",
+      "TUFLOW"
+    ],
+    "inputs": {
+      "folder": "New local output directory for the event bundle.",
+      "storms": "Mapping of case-insensitively unique safe ASCII event tokens to StormResult objects for one site/source. Each result supplies the requested rainfall series in mm per interval and explicit losses.",
+      "boundary_name": "Safe ASCII token identifying the single rainfall boundary.",
+      "kind": "'gross' exports unfiltered rainfall with model IL/CL controls. 'excess' exports precomputed rainfall excess and sets model IL/CL controls to zero."
+    },
+    "result": {
+      "files": "One rainfall CSV per event. Time is in hours and rainfall is in mm per interval.",
+      "manifest": "manifest.json records exact file paths and SHA-256 digests, event-to-column links, curve anchors, applied ARF and climate factors, and preburst and loss conventions."
+    },
+    "limits": "This example uses a synthetic nested pattern with supplied input factors. Verify source data, adjustment conventions and event applicability before model use. Bundle creation does not run TUFLOW or qualify its native loss accounting.",
+    "example": "import json\nfrom hashlib import sha256\nfrom math import isclose\nfrom pathlib import Path\nfrom tempfile import TemporaryDirectory\n\nfrom ryan_hydrology.functions.hydrology.nested_storm_tuflow import write_tuflow_bundle\nfrom ryan_hydrology.functions.hydrology.nested_storms import (\n    DepthAnchor,\n    EventLosses,\n    RainfallCurve,\n    generate_storm,\n)\nfrom ryan_hydrology.functions.hydrology.rainfall_loss_screening import LossSpec\n\ncurve = RainfallCurve(\n    \"1%\",\n    \"synthetic\",\n    (DepthAnchor(1, 4, 0.5, 1.5), DepthAnchor(4, 8, 0.75, 1.25)),\n    original_unit=\"mm\",\n    climate_input_adjusted=False,\n)\nlosses = EventLosses(\n    LossSpec(2, continuing_loss_mm_per_hour=0),\n    \"complete\",\n    preburst_increments_mm=(0.5, 0.5),\n    preburst_source=\"synthetic prefix\",\n)\nstorm = generate_storm(curve, 4, loading=\"FL\", losses=losses)\nwith TemporaryDirectory() as directory:\n    folder = Path(directory) / \"bundle\"\n    write_tuflow_bundle(folder, {\"E1\": storm}, boundary_name=\"RF\", kind=\"excess\")\n    evidence = json.loads((folder / \"manifest.json\").read_text(encoding=\"utf-8\"))[\"rainfall_provenance\"]\n    relative = \"rf_inflow/rain_E1.csv\"\n    output = evidence[\"files\"][relative]\n    assert output[\"sha256\"] == sha256((folder / relative).read_bytes()).hexdigest()\n\nassert evidence[\"schema_version\"] == 1\nlink = output[\"columns\"][\"Rainfall\"]\nassert link[\"event\"] == \"E1\"\nrecord = evidence[\"events\"][link[\"evidence\"]]\nassert record[\"arf\"] == {\"target_factor\": 0.75, \"applied\": True}\nassert record[\"climate\"] == {\n    \"input_adjusted\": False,\n    \"target_factor\": 1.25,\n    \"applied_during_generation\": True,\n}\nassert record[\"preburst_mm\"] == 1.0\nassert record[\"losses_applied\"]\nassert isclose(record[\"exported_total_mm\"], 6.5)\nassert evidence[\"curves\"][record[\"curve\"]][\"original_unit\"] == \"mm\"",
+    "expected": "The CSV digest matches the manifest and the Rainfall column links to E1. The record shows a 0.75 ARF, a 1.25 applied climate factor, 1.0 mm preburst, and 6.5 mm exported excess.",
+    "requires": [
+      "ryan-hydrology[rainfall]"
+    ],
+    "native": false
   }
 ]

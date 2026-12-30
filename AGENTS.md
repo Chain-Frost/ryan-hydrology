@@ -42,7 +42,7 @@ In a separate clean runtime environment, install the built wheel with `[full]`,
 
 ```console
 python -m pip check
-python -I ci/smoke.py
+python -I ci/smoke.py --full
 python -m pytest -q tests
 ```
 
