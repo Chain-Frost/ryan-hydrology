@@ -53,6 +53,7 @@ markers = ["slow: optional longer-running integration checks"]
 
 [tool.scientific-docstrings]
 modules = [
+  "ryan_hydrology.frequency",
   "ryan_hydrology.functions.hydrology.catchment_characterisation.comparison",
   "ryan_hydrology.functions.hydrology.closure_intervals",
   "ryan_hydrology.functions.hydrology.event_frequency",
