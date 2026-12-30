@@ -52,7 +52,12 @@ addopts = "--import-mode=importlib --strict-markers -rs"
 markers = ["slow: optional longer-running integration checks"]
 
 [tool.scientific-docstrings]
+minimum-contracts = 75
+minimum-examples = 24
 modules = [
+  "ryan_hydrology.functions.hydrology.storm_robustness",
+  "ryan_hydrology.functions.hydrology.road_profile",
+  "ryan_hydrology.functions.hydrology.ensemble_review",
   "ryan_hydrology.functions.hydrology.catchment_characterisation.comparison",
   "ryan_hydrology.functions.hydrology.closure_intervals",
   "ryan_hydrology.functions.hydrology.event_frequency",

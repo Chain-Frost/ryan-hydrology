@@ -99,20 +99,22 @@ def review_peak_ensemble(
 
     Parameters
     ----------
-    peaks
+    peaks : pandas.DataFrame
         One discharge in m³/s per run and location. RORB uses Model, Location, AEP,
         RunID, Duration (minutes), TP and PeakFlow from calculate_peak_flows.
         TUFLOW uses trim_runcode, Location, aep_text, internalName, duration_numeric
         (minutes), tp_numeric and AbsMax. Keep the discharge Type. Filter to a common plan.
-    model
+    model : {"RORB", "TUFLOW"}
         RORB uses nonnegative peaks. TUFLOW keeps each discharge type distinct.
-    durations_min, tps
-        Independent planned minute and TP identifiers, e.g. [30, 60] and range(1, 11).
+    durations_min : sequence of int
+        Distinct planned durations in minutes, for example [30, 60].
+    tps : sequence of int
+        Distinct planned temporal pattern IDs, for example range(1, 11).
 
     Returns
     -------
-    dict
-        Two Excel-ready tables. Source event labels are preserved without conversion.
+    dict[str, pandas.DataFrame]
+        Duration review and Single omissions tables. Source event labels are preserved without conversion.
         Arithmetic medians govern the diagnostic. Upper-middle results are shown separately.
 
     Raises
