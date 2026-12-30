@@ -1,9 +1,21 @@
-"""Annual probability conversions for hydrological comparisons.
+"""Convert hydrological frequencies to annual exceedance probability.
 
-See the BoM Design Rainfalls probability table at
-https://www.bom.gov.au/water/designRainfalls/. Percentages are unrounded.
-Use explicit 1 in X functions for annual labels. The ARI functions retain
-the regional comparison API, which requires a declared sampling basis.
+The Bureau of Meteorology Design Rainfalls probability table describes
+the probability conventions. Annual '1 in X' labels are reciprocals of
+annual probabilities. Partial-duration mean intervals require a Poisson
+model for event counts. Conversions apply no tabular rounding.
+
+References
+----------
+Bureau of Meteorology, Design Rainfalls.
+https://www.bom.gov.au/water/designRainfalls/
+
+Examples
+--------
+>>> aep_fraction_to_percent(0.125)
+12.5
+>>> aep_percent_to_fraction(12.5)
+0.125
 """
 
 from __future__ import annotations
@@ -29,12 +41,45 @@ def _aep_value(value: object, *, upper: int, unit: str) -> float:
 
 
 def aep_fraction_to_percent(aep_fraction: float) -> float:
-    """Express an annual probability fraction in [0, 1] as percent in [0, 100]."""
+    """Express an annual exceedance probability fraction as a percentage.
+
+    Parameters
+    ----------
+    aep_fraction : float
+        Annual exceedance probability as a dimensionless fraction in [0, 1].
+
+    Returns
+    -------
+    float
+        Annual exceedance probability in percent in [0, 100].
+
+    Raises
+    ------
+    ValueError
+        If the input is Boolean, nonnumeric or outside the allowed range.
+    """
     return 100.0 * _aep_value(aep_fraction, upper=1, unit="fraction")
 
 
 def aep_percent_to_fraction(aep_percent: float) -> float:
-    """Express an annual probability percent in [0, 100] as a fraction in [0, 1]."""
+    """Express an annual exceedance probability percentage as a fraction.
+
+    Parameters
+    ----------
+    aep_percent : float
+        Annual exceedance probability in percent in [0, 100].
+
+    Returns
+    -------
+    float
+        Dimensionless annual exceedance probability fraction in [0, 1].
+
+    Raises
+    ------
+    ValueError
+        If the input is Boolean, nonnumeric, out of range, or a positive
+        probability too small to represent as a nonzero fractional float.
+    """
     fraction = _aep_value(aep_percent, upper=100, unit="percent") / 100.0
     if fraction == 0 and aep_percent > 0:
         msg = "Positive AEP percent is too small to express as a nonzero float fraction"
@@ -53,7 +98,7 @@ def aep_from_one_in_x(x: float) -> float:
     Returns
     -------
     float
-        100 / X, without a series assumption or rounding.
+        Annual exceedance probability in percent, given by 100 / X.
 
     Raises
     ------
@@ -82,7 +127,7 @@ def one_in_x_from_aep(aep_percent: float) -> float:
     Returns
     -------
     float
-        Reciprocal annual probability.
+        Dimensionless denominator, given by 100 divided by AEP in percent.
 
     Raises
     ------
@@ -101,7 +146,7 @@ def one_in_x_from_aep(aep_percent: float) -> float:
 
 
 def aep_from_ey(ey: float) -> float:
-    """Convert independent Poisson exceedances per year to annual probability (%).
+    """Convert an expected annual count to annual exceedance probability.
 
     Parameters
     ----------
@@ -111,7 +156,9 @@ def aep_from_ey(ey: float) -> float:
     Returns
     -------
     float
-        100 (1 - exp(-EY)). Very frequent events can round to 100%.
+        Probability of one or more exceedances in a year, in percent. For
+        Poisson counts it is 100 (1 - exp(-EY)). Very frequent events can
+        round to 100%.
 
     Raises
     ------
@@ -142,7 +189,8 @@ def ey_from_aep(aep_percent: float) -> float:
     Raises
     ------
     ValueError
-        Probability outside the open interval (0, 100).
+        If the probability is outside (0, 100) percent or too small to
+        produce a positive representable rate.
 
     Examples
     --------
@@ -197,14 +245,16 @@ def ari_from_aep(aep_percent: float, *, basis: Basis) -> float:
     Parameters
     ----------
     aep_percent : float
-        Positive annual probability in percent, up to 100 for annual maxima.
+        Annual probability in percent. The annual basis accepts (0, 100]
+        and the partial basis requires (0, 100).
     basis : {'partial', 'annual'}
         Select reciprocal Poisson rate or reciprocal annual probability.
 
     Returns
     -------
     float
-        Mean interval in years. Only the annual result is AEP '1 in X'.
+        Interval in years under the selected sampling convention. The
+        annual result equals the annual '1 in X' denominator.
 
     Raises
     ------
@@ -237,7 +287,12 @@ def aep_1_in_x_from_ari(ari_years: float, *, basis: Basis) -> float:
     Returns
     -------
     float
-        Reciprocal annual probability, without rounding.
+        Dimensionless reciprocal of the annual probability fraction.
+
+    Raises
+    ------
+    ValueError
+        If the interval, sampling convention or converted probability is invalid.
 
     Examples
     --------

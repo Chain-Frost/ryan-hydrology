@@ -1,8 +1,16 @@
-"""Hydrology-independent closure intervals on an observed time axis (hours).
+"""Calculate threshold closures over the observed time axis in hours.
 
 Equality is open. Linear interpolation is applied only between adjacent valid
-samples; previous-sample hold is a distinct method. No extrapolation beyond the
-observation window is made. Censored endpoints are bounds, not observed crossings.
+samples. Previous-sample hold is a distinct method. The observation endpoints
+bound the reported intervals, and censored endpoints mark unknown crossings.
+
+Examples
+--------
+>>> result = calculate_closure_intervals(
+...     [0.0, 1.0, 2.0], [0.0, 2.0, 0.0], 1.0, max_gap_hours=1.0
+... )
+>>> (result.first_closure_hours, result.final_reopening_hours, result.total_hours)
+(0.5, 1.5, 1.0)
 """
 
 from collections.abc import Sequence
@@ -25,6 +33,7 @@ class ClosureInterval:
 
     @property
     def duration_hours(self) -> float:
+        """Return the interval length in hours."""
         return self.end_hours - self.start_hours
 
 
@@ -40,40 +49,60 @@ class ClosureResult:
 
     @property
     def total_hours(self) -> float:
+        """Return cumulative observed closure duration in hours."""
         return fsum(interval.duration_hours for interval in self.intervals)
 
     @property
     def longest_hours(self) -> float:
+        """Return the longest observed closure duration in hours."""
         return max((interval.duration_hours for interval in self.intervals), default=0.0)
 
     @property
     def closure_count(self) -> int:
+        """Return the number of observed closure intervals."""
         return len(self.intervals)
 
     @property
     def first_closure_hours(self) -> float | None:
+        """Return the first closure time in hours if its start is known."""
         if not self.intervals or self.intervals[0].start_censored:
             return None
         return self.intervals[0].start_hours
 
     @property
     def final_reopening_hours(self) -> float | None:
+        """Return the final reopening time in hours if its end is known."""
         if not self.intervals or self.intervals[-1].end_censored:
             return None
         return self.intervals[-1].end_hours
 
     @property
     def censored(self) -> bool:
+        """Indicate whether any interval has an unknown crossing."""
         return any(interval.start_censored or interval.end_censored for interval in self.intervals)
 
 
 def validate_time_axis(times_hours: Sequence[float], *, max_gap_hours: float | None) -> None:
-    """Reject invalid, duplicate, reversed or declared-unsupported time gaps.
+    """Validate the observed time axis and its maximum supported gap.
 
-    An explicit None accepts all adjacent finite gaps as observed support; it
-    does not establish that an expected sample was not omitted. Supply the
-    maximum supported spacing when expected cadence is known. The comparison
-    allows for floating-point rounding in timestamps and gap arithmetic.
+    Parameters
+    ----------
+    times_hours : sequence of float
+        Nonempty, finite observations in hours in strictly increasing order.
+    max_gap_hours : float or None
+        Positive, finite upper bound on spacing in hours. Use None to accept
+        all finite adjacent gaps.
+
+    Raises
+    ------
+    ValueError
+        If observations are empty, nonfinite or unordered, the span is nonfinite,
+        the gap limit is invalid or an adjacent gap exceeds the limit.
+
+    Notes
+    -----
+    The spacing comparison allows for floating-point rounding. If expected
+    cadence is known, supply the maximum supported gap to detect missing samples.
     """
     if max_gap_hours is not None and (not isfinite(max_gap_hours) or max_gap_hours <= 0):
         msg = "Maximum supported gap must be finite and positive"
@@ -119,12 +148,35 @@ def calculate_closure_intervals(
     max_gap_hours: float | None,
     method: IntervalMethod = "linear",
 ) -> ClosureResult:
-    """Calculate contiguous strict exceedances; times and durations are hours.
+    """Calculate contiguous periods of strict threshold exceedance.
 
-    Previous-sample hold assigns each sample state to the following segment.
-    Linear mode reconstructs threshold crossings between adjacent values.
-    A singleton is a valid zero-length observation, not a positive duration.
-    Exact equality is open, including isolated equality between two closures.
+    Parameters
+    ----------
+    times_hours : sequence of float
+        Nonempty, finite observation times in hours in strictly increasing order.
+    values : sequence of float
+        Finite samples at the observation times, in the same units as the threshold.
+    threshold : float
+        Finite threshold. Equality is open and can separate two closures.
+    max_gap_hours : float or None
+        Positive finite maximum supported sample spacing in hours. Use None
+        to accept all finite adjacent gaps.
+    method : {'linear', 'previous'}, default='linear'
+        Interpolate crossings between adjacent samples or hold the previous
+        sampled state until the next observation.
+
+    Returns
+    -------
+    ClosureResult
+        Intervals, endpoints and derived duration statistics in hours. An
+        interval exceeding the observation window is censored at that endpoint,
+        so its reported duration is a lower bound. A single observation
+        can register a closure with zero duration.
+
+    Raises
+    ------
+    ValueError
+        If data, gap limits, threshold or method are invalid.
     """
     validate_time_axis(times_hours, max_gap_hours=max_gap_hours)
     if len(values) != len(times_hours) or not all(isfinite(value) for value in values):
@@ -167,17 +219,58 @@ def _state_as_number(state: object) -> float:
 def calculate_state_intervals(
     times_hours: Sequence[float], closed: Sequence[bool], *, max_gap_hours: float | None
 ) -> ClosureResult:
-    """Use explicit sampled trafficability state without inventing a crossing."""
+    """Calculate closure intervals from observed trafficability states.
+
+    Parameters
+    ----------
+    times_hours : sequence of float
+        Nonempty, finite observation times in hours in strictly increasing order.
+    closed : sequence of bool
+        One explicit state per observation, with True denoting closure. Each
+        state is held until the next observation.
+    max_gap_hours : float or None
+        Positive finite maximum supported sample spacing in hours. Use None
+        to accept all finite adjacent gaps.
+
+    Returns
+    -------
+    ClosureResult
+        Observed-window closure intervals in hours, with censoring flags for
+        unknown crossings at the observation boundaries.
+
+    Raises
+    ------
+    ValueError
+        If the time axis is invalid or states are not matching booleans.
+    """
     return calculate_closure_intervals(
         times_hours, [_state_as_number(state) for state in closed], 0.5, max_gap_hours=max_gap_hours, method="previous"
     )
 
 
 def sampled_exceedance_hours(values: Sequence[float], threshold: float, timestep_hours: float) -> float:
-    """Legacy sample-count metric, not an observed-window interval duration.
+    """Calculate the legacy sample-count exceedance metric in hours.
 
-    Caller supplies the legacy timestep. Closed endpoint samples count in full,
-    so the result can exceed the observation span. Invalid data are rejected.
+    Parameters
+    ----------
+    values : sequence of float
+        Nonempty, finite samples in the same units as the threshold.
+    threshold : float
+        Finite threshold. Only strictly greater samples contribute.
+    timestep_hours : float
+        Positive finite interval in hours assigned to each counted sample.
+
+    Returns
+    -------
+    float
+        Number of exceeding samples multiplied by the timestep in hours.
+        Endpoint samples each count in full, so the result can exceed the
+        observation span.
+
+    Raises
+    ------
+    ValueError
+        If inputs or the computed duration are invalid.
     """
     if not isfinite(timestep_hours) or timestep_hours <= 0:
         msg = "Sampled exceedance requires a positive finite timestep"

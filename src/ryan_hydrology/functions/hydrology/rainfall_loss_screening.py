@@ -1,8 +1,14 @@
-"""Conservative, rainfall-excess-only screening of design storm temporal patterns.
+"""Screen rainfall excess for selected design storm temporal patterns.
 
-The input adapters share the local BoM CSV reader and use PyTUFLOW for ARR 2026 assembly.
-A zero verdict applies only to the selected patterns and stated loss convention;
-it is not a statement about routed model discharge or unexamined patterns.
+Input adapters use the local BoM CSV reader and PyTUFLOW ARR 2026 event
+assembly. Zero excess is conditional on the selected patterns or a
+pattern-independent bound and on the stated loss convention. Routing and
+discharge are outside the scope of the calculation.
+
+Examples
+--------
+>>> rainfall_excess_increments([(2.0, 30.0), (4.0, 30.0)], LossSpec(4.0, 2.0))
+(0.0, 1.5)
 """
 
 from __future__ import annotations
@@ -21,6 +27,8 @@ LossTiming = Literal["fractional", "full_increment"]
 
 
 class ScreeningStatus(StrEnum):
+    """Classify rainfall excess or indicate insufficient screening inputs."""
+
     ZERO = "zero"
     POSITIVE = "positive"
     UNRESOLVED = "unresolved"
@@ -49,6 +57,7 @@ class LossSpec:
     continuing_loss_timing: LossTiming = "fractional"
 
     def __post_init__(self) -> None:
+        """Validate the loss magnitudes, timing and mutually exclusive options."""
         _nonnegative(self.initial_loss_mm, "initial loss")
         if self.continuing_loss_timing not in ("fractional", "full_increment"):
             msg = "Continuing-loss timing must be fractional or full_increment"
@@ -87,7 +96,30 @@ def _loss_from_mapping(entry: object, *, loss_timing: LossTiming) -> LossSpec:
 def parse_loss_schedules(
     entries: Mapping[str, object], *, loss_timing: LossTiming = "fractional"
 ) -> dict[str, LossSpec | dict[int, LossSpec]]:
-    """Parse source AEP loss overrides with optional exact-duration keys in minutes."""
+    """Parse loss overrides keyed by source AEP and optionally exact duration.
+
+    Parameters
+    ----------
+    entries : mapping of str to object
+        Nonempty source AEP labels mapped to a loss object or a dictionary
+        keyed by canonical positive integer duration strings in minutes. Each
+        loss object needs initial loss ('il_mm') and either continuing loss
+        ('cl_mm_per_hour') or a dimensionless 'runoff_coefficient'.
+    loss_timing : {'fractional', 'full_increment'}, default='fractional'
+        Convention for applying continuing loss in the bin where initial loss
+        is exhausted.
+
+    Returns
+    -------
+    dict
+        Mapping of source AEP label to fixed losses or to losses keyed by
+        integer duration in minutes.
+
+    Raises
+    ------
+    ValueError
+        If an entry has an invalid AEP key, duration, structure or loss value.
+    """
     schedules: dict[str, LossSpec | dict[int, LossSpec]] = {}
     for aep, entry in entries.items():
         if not aep.strip():
@@ -115,6 +147,8 @@ def parse_loss_schedules(
 
 @dataclass(frozen=True, slots=True)
 class TemporalPattern:
+    """Store source identity, timestep in minutes and rainfall percentages."""
+
     identity: str
     timestep_min: float
     increments_percent: tuple[float, ...]
@@ -137,6 +171,8 @@ class Preburst:
 
 @dataclass(frozen=True, slots=True)
 class DesignEvent:
+    """Describe burst rainfall, optional preburst and selected patterns."""
+
     aep: str
     duration_min: float
     depth_mm: float
@@ -149,6 +185,8 @@ class DesignEvent:
 
 @dataclass(frozen=True, slots=True)
 class PatternScreen:
+    """Record the provenance, verdict and excess metrics of a pattern assessment."""
+
     aep: str
     duration_min: float
     pattern_id: str | None
@@ -163,6 +201,8 @@ class PatternScreen:
 
 @dataclass(frozen=True, slots=True)
 class EventScreen:
+    """Aggregate pattern assessments and maximum excess depths in millimetres."""
+
     aep: str
     duration_min: float
     source: str
@@ -178,11 +218,25 @@ class EventScreen:
 
 
 def reduced_burst_initial_loss(storm_initial_loss_mm: float, preburst_depth_mm: float) -> float:
-    """Compute burst IL from preburst depth; refuse preburst overflow.
+    """Subtract preburst depth from storm initial loss.
 
-    When preburst depth exceeds storm IL, preburst-period runoff might occur.
-    Clamping to zero would incorrectly permit a false 'no-runoff' verdict.
-    Model the preburst as a complete storm instead.
+    Parameters
+    ----------
+    storm_initial_loss_mm : float
+        Finite nonnegative initial loss for the complete storm in millimetres.
+    preburst_depth_mm : float
+        Finite nonnegative preburst rainfall depth in millimetres.
+
+    Returns
+    -------
+    float
+        Initial loss available at the start of the burst in millimetres.
+
+    Raises
+    ------
+    ValueError
+        If input is invalid or preburst exceeds storm initial loss. The latter
+        requires complete-storm screening to account for possible preburst excess.
     """
     initial = _nonnegative(storm_initial_loss_mm, "storm initial loss")
     depth = _nonnegative(preburst_depth_mm, "preburst depth")
@@ -197,10 +251,31 @@ def reduce_burst_loss_schedules(
     schedules: Mapping[str, LossSpec | Mapping[int, LossSpec]],
     preburst_depth_mm: float | None,
 ) -> tuple[LossSpec | None, dict[str, LossSpec | dict[int, LossSpec]]]:
-    """Convert storm losses to burst losses by subtracting one supplied preburst depth.
+    """Convert storm loss schedules to a burst initial loss basis.
 
-    An absent depth preserves loss values and copies the nested schedules.
-    An excessive depth fails through the scalar initial-loss policy.
+    Parameters
+    ----------
+    default : LossSpec or None
+        Optional default storm loss specification.
+    schedules : mapping
+        Storm losses keyed by source AEP label and optionally by exact duration
+        in minutes within each label.
+    preburst_depth_mm : float or None
+        A common nonnegative preburst depth in millimetres. None copies the
+        schedules with their existing loss values.
+
+    Returns
+    -------
+    LossSpec or None
+        Adjusted default, or None if no default was supplied.
+    dict
+        Adjusted loss schedules, keyed as in the input.
+
+    Raises
+    ------
+    ValueError
+        If a supplied preburst depth is invalid or exceeds an affected storm
+        initial loss.
     """
 
     def adjust(loss: LossSpec) -> LossSpec:
@@ -242,9 +317,32 @@ def _steps(
 
 
 def rainfall_excess_increments(steps: Sequence[tuple[float, float]], losses: LossSpec) -> tuple[float, ...]:
-    """Apply the shared IL/CL or IL/coefficient convention per (mm, minutes) bin.
+    """Apply initial and continuing loss or a runoff coefficient to rainfall bins.
 
-    Neither crossing-bin timing option is qualified as native TUFLOW equivalence.
+    Parameters
+    ----------
+    steps : sequence of tuple of float
+        Chronological pairs of nonnegative rainfall depth in millimetres
+        and positive timestep in minutes. Both must be finite.
+    losses : LossSpec
+        Initial loss in millimetres followed by a dimensionless runoff
+        coefficient or a continuing loss rate in millimetres per hour.
+
+    Returns
+    -------
+    tuple of float
+        Excess rainfall depths in millimetres in the input bin order.
+
+    Raises
+    ------
+    ValueError
+        If a rainfall bin has invalid depth or timestep.
+
+    Notes
+    -----
+    Continuing loss in the crossing bin uses either the full increment duration
+    or the fraction of rainfall remaining after initial loss. Both options are
+    screening conventions without qualification against native TUFLOW accounting.
     """
     il_remaining = losses.initial_loss_mm
     increments: list[float] = []
@@ -302,10 +400,33 @@ def _event_excess(event: DesignEvent, pattern: TemporalPattern, losses: LossSpec
 
 
 def screen_event(event: DesignEvent) -> tuple[PatternScreen, ...]:
-    """Screen each *selected* temporal pattern; missing inputs are unresolved.
+    """Screen rainfall excess for the selected temporal patterns of a design event.
 
-    A pattern-independent zero is allowed only when the *entire* storm depth
-    (including explicit preburst, if present) is at most IL, or coefficient=0.
+    Parameters
+    ----------
+    event : DesignEvent
+        Burst duration in minutes, burst depth in millimetres, loss
+        specification and selected temporal patterns. Optional explicit preburst
+        rainfall is additional to the burst and requires storm initial loss.
+
+    Returns
+    -------
+    tuple of PatternScreen
+        Pattern results or a pattern-independent assessment if patterns are
+        absent or losses are missing. Resolved results report total and maximum
+        bin excess in millimetres and peak bin-mean rate in millimetres per hour.
+
+    Raises
+    ------
+    ValueError
+        If event duration, burst depth or preburst depth is invalid.
+
+    Notes
+    -----
+    Total storm depth at or below initial loss, or a zero runoff coefficient,
+    establishes zero excess without bin calculations. Otherwise missing or
+    invalid patterns are unresolved. Evaluated percentages must sum to 100%
+    within 0.5 percentage points and are then normalised to the design depth.
     """
     _nonnegative(event.depth_mm, "design burst depth")
     if not isfinite(event.duration_min) or event.duration_min <= 0:
@@ -370,7 +491,21 @@ def screen_event(event: DesignEvent) -> tuple[PatternScreen, ...]:
 
 
 def summarize_events(screens: Iterable[PatternScreen]) -> tuple[EventScreen, ...]:
-    """Aggregate only the *provided* patterns; never infer unprovided coverage."""
+    """Aggregate the supplied pattern assessments by design event and scenario.
+
+    Parameters
+    ----------
+    screens : iterable of PatternScreen
+        Results to group by exact AEP label, duration in minutes, source and scenario.
+
+    Returns
+    -------
+    tuple of EventScreen
+        Groups in input encounter order with counts, maximum total and bin
+        excess in millimetres and identity of the maximum-total pattern when
+        available. Any unresolved row makes the group unresolved. A zero bound
+        without pattern identity contributes zero to the zero-pattern count.
+    """
     grouped: dict[tuple[str, float, str, str | None], list[PatternScreen]] = {}
     for screen in screens:
         grouped.setdefault((screen.aep, screen.duration_min, screen.source, screen.scenario), []).append(screen)
@@ -461,13 +596,26 @@ def reconcile_arr_full_storm_override(
     complete_storm: bool,
     source_preburst_ratio: float | None,
 ) -> LossSpec | None:
-    """Convert a full-storm override to burst IL if PyTUFLOW omits a tiny preburst.
+    """Reconcile an initial loss override when PyTUFLOW omits a small preburst.
 
-    With a complete preburst period the supplied loss is already full-storm IL.
-    The PyTUFLOW engine may omit a preburst when its original ratio is <0.01,
-    leaving a burst-only event. Subtract the omitted source preburst depth
-    once in that case. An unsupported or indeterminate conversion returns
-    None, so screening cannot certify a false zero-excess DROP.
+    Parameters
+    ----------
+    event : object
+        PyTUFLOW event with optional preburst and point burst depth in millimetres.
+    override : LossSpec
+        Loss override supplied for the assembly mode.
+    complete_storm : bool
+        Whether the assembly used complete-storm mode.
+    source_preburst_ratio : float or None
+        Dimensionless source preburst ratio. Only a ratio in [0, 0.01) can
+        reconcile an omitted preburst.
+
+    Returns
+    -------
+    LossSpec or None
+        Override with initial loss reduced once by the omitted depth for a
+        supported conversion. Returns the original override when conversion
+        is unnecessary, or None if conversion is unsupported.
     """
     if not complete_storm or getattr(event, "preburst", None) is not None:
         return override
@@ -500,11 +648,42 @@ def screen_arr_events(
     complete_storm: bool = False,
     source_preburst_ratios: Mapping[tuple[str, int, str | None], float | None] | None = None,
 ) -> tuple[PatternScreen, ...]:
-    """Screen already assembled 'pytuflow.arr.engine.EventResult' instances.
+    """Screen the selected events already assembled by the ARR 2026 engine.
 
-    PyTUFLOW owns the ARR 2026 IFD, AEP selection, ARF, preburst, and TP choices.
-    In burst-only mode its 'initial_loss' is already preburst-adjusted; in
-    complete-storm mode its preburst and full storm IL are used together.
+    Parameters
+    ----------
+    events : iterable of object
+        PyTUFLOW event results that supply areal rainfall depth in millimetres,
+        duration in minutes, source AEP labels and selected temporal patterns.
+    runoff_coefficients_by_aep : mapping or None
+        Dimensionless coefficient by exact AEP label, used with engine initial
+        loss when no loss override applies.
+    losses_by_aep : mapping or None
+        Loss overrides by exact AEP label, optionally by duration in minutes.
+    default_losses : LossSpec or None
+        Fallback override when neither an event nor AEP loss applies.
+    losses_by_event : mapping or None
+        Highest-priority loss override by (AEP label, duration in minutes,
+        scenario).
+    continuing_loss_timing : {'fractional', 'full_increment'}, default='fractional'
+        Crossing-bin convention for loss specifications built from engine output.
+    complete_storm : bool, default=False
+        Whether overrides use complete-storm initial loss. Otherwise use
+        burst initial loss.
+    source_preburst_ratios : mapping or None
+        Dimensionless source ratios by (AEP label, duration in minutes,
+        scenario), used to reconcile preburst omissions in complete-storm mode.
+
+    Returns
+    -------
+    tuple of PatternScreen
+        Pattern assessments in event order, with unresolved records when the
+        required override reconciliation fails.
+
+    Notes
+    -----
+    PyTUFLOW selects rainfall, AEP, areal reduction, preburst and temporal
+    patterns. The engine's burst-only initial loss already accounts for preburst.
     """
     screens: list[PatternScreen] = []
     for source in events:
@@ -575,11 +754,25 @@ def screen_arr_events(
 
 
 def screen_arr_datahub(config: object, response: object) -> tuple[PatternScreen, ...]:
-    """Assemble ARR 2026 data using PyTUFLOW, then screen its selected events.
+    """Assemble ARR 2026 input with PyTUFLOW and screen selected events.
 
-    'response' may be an existing 'ArrApiResponse' or raw downloaded JSON
-    mapping; 'config' is a 'pytuflow.arr.config.ArrConfig'. No network access
-    occurs here when local temporal-pattern increment CSVs are configured.
+    Parameters
+    ----------
+    config : pytuflow.arr.config.ArrConfig
+        Engine configuration, including temporal-pattern sources.
+    response : pytuflow.arr.api_client.ArrApiResponse or mapping
+        Existing wrapped response or decoded ARR Data Hub JSON response.
+
+    Returns
+    -------
+    tuple of PatternScreen
+        Pattern assessments for engine-selected events, whose resolved rows
+        report excess depths in millimetres and peak rates in millimetres per hour.
+
+    Notes
+    -----
+    Local temporal-pattern increment CSVs allow engine assembly without network
+    access.
     """
     from pytuflow.arr.api_client import ArrApiResponse
     from pytuflow.arr.engine import ArrEngine
@@ -607,12 +800,46 @@ def screen_bom_ifd(
     arf_by_event: Mapping[tuple[str, int], float] | None = None,
     rainfall_multiplier: float = 1.0,
 ) -> tuple[PatternScreen, ...]:
-    """Screen existing 'ryan_hydrology.bom_ifd.BoMIFD' using PyTUFLOW TPs.
+    """Screen burst rainfall depths from an existing BoM design rainfall table.
 
-    AEP strings remain exact (EY, percentage and '1 in N' are not interchangeable).
-    Losses may be a fixed AEP entry or a duration-keyed AEP entry. Burst IL
-    must already account for preburst, or derive it explicitly with
-    'reduced_burst_initial_loss'; to screen full storms use 'screen_event'.
+    Parameters
+    ----------
+    imported_ifd : BoMIFD
+        BoM intensity-frequency-duration table. Intensities are converted to
+        depths in millimetres using the source duration.
+    temporal_patterns : pattern provider or None
+        Optional PyTUFLOW-compatible provider for applicable temporal patterns.
+    losses_by_aep : mapping
+        Burst losses keyed by exact source AEP label, optionally by exact duration
+        in minutes within each AEP. A missing duration within a schedule is unresolved.
+    default_losses : LossSpec or None
+        Burst loss fallback for AEP labels absent from the mapping.
+    aeps : collection of str or None
+        Exact source probability labels to retain. None selects all source labels.
+    durations_min : collection of int or None
+        Source durations in minutes to retain. None selects all source durations.
+    arf_by_event : mapping or None
+        Dimensionless areal reduction factors from 0 to 1, keyed by source label
+        and duration in minutes. Every selected event needs a factor if supplied.
+    rainfall_multiplier : float, default=1.0
+        Positive finite dimensionless multiplier on rainfall depth.
+
+    Returns
+    -------
+    tuple of PatternScreen
+        Pattern assessments in source probability and duration order.
+        Resolved rows report excess depths in millimetres and peak bin-mean
+        rate in millimetres per hour.
+
+    Raises
+    ------
+    ValueError
+        If the rainfall multiplier or a required areal reduction factor is invalid.
+
+    Notes
+    -----
+    Percentage AEP, EY and '1 in N' labels are distinct source keys. The caller
+    provides initial loss on a burst basis, accounting for preburst where applicable.
     """
     if not isfinite(rainfall_multiplier) or rainfall_multiplier <= 0:
         msg = "Rainfall multiplier must be finite and positive"
@@ -684,7 +911,40 @@ def screen_bom_ifd_csv(
     arf_by_event: Mapping[tuple[str, int], float] | None = None,
     rainfall_multiplier: float = 1.0,
 ) -> tuple[PatternScreen, ...]:
-    """Read a BoM CSV or pass an existing table to screen_bom_ifd."""
+    """Read a BoM design rainfall CSV and screen its burst depths.
+
+    Parameters
+    ----------
+    path : str or pathlib.Path
+        Path to a local BoM intensity-frequency-duration CSV.
+    temporal_patterns : pattern provider or None
+        Optional PyTUFLOW-compatible provider for applicable temporal patterns.
+    losses_by_aep : mapping
+        Burst losses keyed by exact source AEP label, optionally by exact duration
+        in minutes within each AEP. A missing duration within a schedule is unresolved.
+    default_losses : LossSpec or None
+        Burst loss fallback for AEP labels absent from the mapping.
+    aeps : collection of str or None
+        Exact source probability labels to retain. None selects all source labels.
+    durations_min : collection of int or None
+        Source durations in minutes to retain. None selects all source durations.
+    arf_by_event : mapping or None
+        Dimensionless areal reduction factors from 0 to 1, keyed by source label
+        and duration in minutes. Every selected event needs a factor if supplied.
+    rainfall_multiplier : float, default=1.0
+        Positive finite dimensionless multiplier on rainfall depth.
+
+    Returns
+    -------
+    tuple of PatternScreen
+        Pattern assessments in source probability and duration order.
+        Resolved rows report excess depths in millimetres and peak bin-mean
+        rate in millimetres per hour.
+
+    See Also
+    --------
+    screen_bom_ifd : Screen a previously parsed BoM table.
+    """
     reader: Callable[[Path], _BoMSource] = _read_bom_ifd_csv
     source = reader(Path(path))
     return screen_bom_ifd(

@@ -1,4 +1,15 @@
-"""Suggest geographically relevant methods, then optionally calculate comparisons."""
+"""Screen regional flood methods and calculate optional comparison discharges.
+
+Geographic evidence identifies fully covered and fringe candidates from
+ARR 1987 and Flavell study regions. Each method applies its own catchment,
+source and original recurrence interval requirements.
+
+Examples
+--------
+>>> regions = [Region("leinster", "synthetic boundary review", False, 2.0)]
+>>> suggest_methods(regions, nearby_km=1.0)
+()
+"""
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -54,6 +65,7 @@ class Region:
     distance_km: float = 0.0
 
     def __post_init__(self) -> None:
+        """Validate region identity, evidence and distance."""
         if self.name not in REGIONS and self.name not in _FLAVELL:
             msg = f"Unknown method region {self.name}"
             raise ValueError(msg)
@@ -71,48 +83,64 @@ class Region:
 
 
 class Polygon(Protocol):
+    """Structural interface for planar catchment and regional boundary geometry."""
+
     @property
-    def geom_type(self) -> str: ...
+    def geom_type(self) -> str:
+        """Return the planar geometry type name."""
+        ...
+
     @property
-    def is_valid(self) -> bool: ...
+    def is_valid(self) -> bool:
+        """Indicate whether the geometry is valid."""
+        ...
+
     @property
-    def is_empty(self) -> bool: ...
-    def covers(self, other: "Polygon") -> bool: ...
-    def distance(self, other: "Polygon") -> float: ...
+    def is_empty(self) -> bool:
+        """Indicate whether the geometry is empty."""
+        ...
+
+    def covers(self, other: "Polygon") -> bool:
+        """Test whether the geometry fully covers the supplied polygon."""
+        ...
+
+    def distance(self, other: "Polygon") -> float:
+        """Return the shortest separation in the common coordinate units."""
+        ...
 
 
 def map_regions(catchment: Polygon, boundaries: Mapping[str, Polygon], *, source: str, crs: str) -> tuple[Region, ...]:
-    """Measure whole-catchment coverage and edge separation.
+    """Measure whole-catchment coverage and shortest polygon separation.
 
     Parameters
     ----------
     catchment : Polygon
-        Valid nonempty polygon or multipolygon.
-    boundaries : mapping
-        Dissolved regional polygons keyed by catalogue region.
+        Valid nonempty polygon or multipolygon in the declared CRS.
+    boundaries : mapping of str to Polygon
+        Valid nonempty dissolved boundary polygons keyed by catalogue region.
     source : str
-        Boundary map and edition.
+        Boundary map identifier and edition for the evidence record.
     crs : str
-        Common local projected CRS in metres for all inputs.
+        Common local projected CRS with metre units on both horizontal axes.
 
     Returns
     -------
     tuple of Region
-        Coverage and polygon distance in km for each region.
+        One record per boundary in mapping order with full coverage, polygon
+        separation in kilometres and boundary source and CRS metadata.
 
     Raises
     ------
     ValueError
-        Invalid geometry, region, evidence or projection units.
+        If geometry, region identity or source is invalid, or the CRS
+        is not projected with metre units on both horizontal axes.
+    pyproj.exceptions.CRSError
+        If the CRS declaration cannot be parsed.
 
     Notes
     -----
-    No reprojection. Verify actual coordinate systems before measuring.
-    Partial overlap is nearby even when the distance is zero.
-
-    Examples
-    --------
-    map_regions(basin, zones, source="reviewed map", crs="EPSG:7850")
+    Supply coordinates already in the common CRS. A partial overlap has zero
+    separation and follows the fringe policy because coverage is incomplete.
     """
     from pyproj import CRS
 
@@ -139,44 +167,45 @@ def map_regions(catchment: Polygon, boundaries: Mapping[str, Polygon], *, source
 
 @dataclass(frozen=True)
 class Suggestion:
+    """Retain a method ID with geographic provenance and input requirements."""
+
     method: str
     region: Region
     requirements: str
 
     @property
     def category(self) -> Literal["applicable", "nearby"]:
+        """Return the geographic category based on full catchment coverage."""
         return "applicable" if self.region.covers_catchment else "nearby"
 
 
 def suggest_methods(regions: Sequence[Region], *, nearby_km: float) -> tuple[Suggestion, ...]:
-    """List geographic candidates without calculating flows.
+    """List method candidates from regional evidence.
 
     Parameters
     ----------
     regions : sequence of Region
-        One entry per dissolved region with full-coverage flag and source.
+        One record per dissolved region, including source, coverage and
+        shortest polygon separation in kilometres.
     nearby_km : float
-        Nonnegative search radius in km. A crossing has zero distance.
+        Finite nonnegative maximum separation in kilometres. A partial overlap
+        can qualify as nearby even when the radius is zero.
 
     Returns
     -------
     tuple of Suggestion
-        Fully covered methods followed by fringe candidates by distance.
+        Methods with available sources, ordered by full coverage first, then
+        ascending distance and region name. Method order within each region
+        follows the source catalogue.
 
     Raises
     ------
     ValueError
-        Missing or repeated region or invalid radius.
+        If the radius is invalid, the region list is empty or a region is repeated.
 
     Notes
     -----
-    No automatic ranking. Geographic inclusion alone cannot establish physical
-    suitability. Pass the reviewed site to available_methods for preflight.
-
-    Examples
-    --------
-    >>> suggest_methods([Region("leinster", "map", False, 2)], nearby_km=1)
-    ()
+    Geographic coverage alone does not determine the suitability of any method.
     """
     if type(nearby_km) not in (int, float) or not isfinite(nearby_km) or nearby_km < 0:
         msg = "Require a finite nonnegative search radius in km"
@@ -198,6 +227,8 @@ def suggest_methods(regions: Sequence[Region], *, nearby_km: float) -> tuple[Sug
 
 @dataclass(frozen=True)
 class Rain:
+    """Retain a historical ARR87 rainfall result, query centroid and raw receipt."""
+
     result: ARR87ContinuousResult
     centroid: Location
     raw_path: Path
@@ -205,6 +236,8 @@ class Rain:
 
 @dataclass(frozen=True)
 class Inputs:
+    """Collect method-specific inputs for a single catchment delineation."""
+
     catchment_id: str
     arr1987: Review | None = None
     rainfall: Mapping[str, Rain] = field(default_factory=dict[str, Rain])
@@ -217,6 +250,8 @@ class Inputs:
 
 @dataclass(frozen=True)
 class Outcome:
+    """Record a candidate, preflight or calculation state and optional discharge trace."""
+
     suggestion: Suggestion
     state: Literal["suggested", "calculated", "blocked"]
     result: Comparison | None = None
@@ -390,44 +425,50 @@ def _check_geometry(site: Inputs) -> None:
 
 
 def method_catalogue() -> tuple[str, ...]:
-    """All implemented local calculation IDs, independent of catchment and event."""
+    """List implemented regional flood comparison method identifiers.
+
+    Returns
+    -------
+    tuple of str
+        ARR 1987 IDs with an available source, followed by Flavell method IDs
+        in catalogue order. The list is independent of catchment and event.
+    """
     return tuple(m.identifier for m in METHODS.values() if m.source_available) + tuple(
         key for group in _FLAVELL.values() for key in group
     )
 
 
 def available_methods(site: Inputs, regions: Sequence[Region], ari: int, *, nearby_km: float) -> tuple[str, ...]:
-    """Preflight the input evidence for one original source event.
+    """Preflight regional comparison evidence for one source recurrence interval.
 
     Parameters
     ----------
     site : Inputs
-        Single catchment with consistent ID, geometry and branch evidence.
-    ari : int
-        Original recurrence interval in years.
+        A single catchment with consistent ID, geometry and method-specific evidence.
     regions : sequence of Region
-        One entry per dissolved region with full-coverage flag and source.
+        One record per dissolved region with coverage, source and separation.
+    ari : int
+        Original source recurrence interval in years, from 2, 5, 10, 20,
+        50 or 100. Particular methods have narrower limits.
     nearby_km : float
-        Nonnegative search radius in km. A crossing has zero distance.
+        Finite nonnegative geographic search radius in kilometres.
 
     Returns
     -------
     tuple of str
-        IDs from the preliminary screen, suitable for manual selection.
+        Candidate IDs surviving a preliminary review. Methods with missing
+        or incompatible branch evidence are omitted.
 
     Raises
     ------
     ValueError
-        Unsupported event, inconsistent evidence or failed screening.
+        If the source interval, site identity, shared geometry or region data
+        are inconsistent or invalid.
 
     Notes
     -----
-    No raw file reads or discharge calculations. Final numerical limits and
-    receipt verification can still block the calculation.
-
-    Examples
-    --------
-    available_methods(site, regions, 20, nearby_km=5)
+    Preflight does not run discharge equations or read raw rainfall receipts.
+    Calculations can still be blocked by numerical limits or provenance checks.
     """
     return tuple(
         row.suggestion.method
@@ -437,6 +478,20 @@ def available_methods(site: Inputs, regions: Sequence[Region], ari: int, *, near
 
 
 def validate_selection(methods: Sequence[str] | None) -> None:
+    """Validate an optional explicit method selection.
+
+    Parameters
+    ----------
+    methods : sequence of str or None
+        Distinct implemented method IDs in caller order, or None to leave
+        selection to the geographic catalogue.
+
+    Raises
+    ------
+    ValueError
+        If an explicit selection is a string, empty, contains duplicates, or
+        includes an unknown method ID.
+    """
     if methods is None:
         return
     if isinstance(methods, str) or not methods or len(set(methods)) != len(methods):
@@ -457,41 +512,46 @@ def compare_methods(
     mode: Mode | None = None,
     methods: Sequence[str] | None = None,
 ) -> tuple[Outcome, ...]:
-    """Suggest or calculate regional comparisons for a single event.
+    """Preflight or calculate regional flood comparisons for one catchment and event.
 
     Parameters
     ----------
     site : Inputs
-        Single catchment with consistent ID, geometry and branch evidence.
-    ari : int
-        Original recurrence interval in years.
+        Catchment with consistent identity and shared geometry. Method-specific
+        reviews and rainfall evidence determine which calculations can proceed.
     regions : sequence of Region
-        One entry per dissolved region with full-coverage flag and source.
+        One record per dissolved region with coverage, source and separation.
+    ari : int
+        Original source recurrence interval in years, from 2, 5, 10, 20,
+        50 or 100. Particular methods have narrower limits.
     nearby_km : float
-        Nonnegative search radius in km. A crossing has zero distance.
-    mode : {'suggest', 'applicable', 'nearby', 'both'}, optional
-        Default suggest, or both when IDs are supplied.
-    methods : sequence of str, optional
-        Explicit catalogue IDs in the required output order.
+        Finite nonnegative geographic search radius in kilometres.
+    mode : {'suggest', 'applicable', 'nearby', 'both'} or None
+        Run input preflight for both geographic groups, calculate only fully
+        covered methods, calculate only fringe methods, or calculate both groups,
+        respectively. None selects 'suggest' unless explicit IDs are supplied,
+        in which case it selects 'both'.
+    methods : sequence of str or None
+        Explicit catalogue IDs in the required output order, or None for all
+        candidates in the selected geographic scope.
 
     Returns
     -------
     tuple of Outcome
-        Suggested, blocked with reason or calculated with comparison trace.
+        Method suggestions, blocked outcomes with reasons, or comparisons
+        with discharge in cubic metres per second and calculation provenance.
 
     Raises
     ------
     ValueError
-        Invalid site, selection, geography or event.
+        If catchment identity, shared geometry, selection, geography or
+        original source event is invalid.
 
     Notes
     -----
-    Fringe eligibility changes only the geographic test. Project relevance
-    remains an engineering decision. Use compare_catchments for batch recovery.
-
-    Examples
-    --------
-    compare_methods(site, regions, 20, nearby_km=5, methods=["ARR1987_PILBARA_IFM"])
+    Fringe eligibility relaxes only the geographic test. Source records,
+    method applicability and numerical inputs still govern the result.
+    Discharges are retained as comparison values.
     """
     return _compare_methods(site, regions, ari, nearby_km=nearby_km, mode=mode, methods=methods)
 

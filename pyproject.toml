@@ -50,3 +50,15 @@ where = ["src"]
 [tool.pytest.ini_options]
 addopts = "--import-mode=importlib --strict-markers -rs"
 markers = ["slow: optional longer-running integration checks"]
+
+[tool.scientific-docstrings]
+modules = [
+  "ryan_hydrology.functions.hydrology.catchment_characterisation.comparison",
+  "ryan_hydrology.functions.hydrology.closure_intervals",
+  "ryan_hydrology.functions.hydrology.event_frequency",
+  "ryan_hydrology.functions.hydrology.nested_storm_sources",
+  "ryan_hydrology.functions.hydrology.nested_storms",
+  "ryan_hydrology.functions.hydrology.rainfall_loss_screening",
+  "ryan_hydrology.functions.hydrology.regional_comparison",
+  "ryan_hydrology.functions.hydrology.regional_methods",
+]

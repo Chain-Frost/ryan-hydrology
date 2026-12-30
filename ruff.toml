@@ -12,6 +12,7 @@ extend-exclude = [
 
 [lint]
 select = [
+    "D",      # NumPy scientific contracts, scoped below
     # Core correctness and Python errors.
     "E",      # pycodestyle errors
     "W",      # pycodestyle warnings
@@ -103,7 +104,12 @@ ignore = [
     "E501",   # line too long
 ]
 
+[lint.pydocstyle]
+convention = "numpy"
+
 [lint.per-file-ignores]
+# Match the scientific modules selected in pyproject.toml.
+"!{src/ryan_hydrology/functions/hydrology/catchment_characterisation/comparison.py,src/ryan_hydrology/functions/hydrology/closure_intervals.py,src/ryan_hydrology/functions/hydrology/event_frequency.py,src/ryan_hydrology/functions/hydrology/nested_storm_sources.py,src/ryan_hydrology/functions/hydrology/nested_storms.py,src/ryan_hydrology/functions/hydrology/rainfall_loss_screening.py,src/ryan_hydrology/functions/hydrology/regional_comparison.py,src/ryan_hydrology/functions/hydrology/regional_methods.py}" = ["D"]
 "tests/**/*.py" = ["A", "E402", "INP001", "N", "S101", "S108", "SLF001"]
 "tests/generate_tlf_snapshot.py" = ["BLE001"]
 "tests/regression/test_eg02_regression.py" = ["C901"]

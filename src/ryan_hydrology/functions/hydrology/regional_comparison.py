@@ -1,4 +1,14 @@
-"""Comparison arithmetic only. Never write an adopted design value into a held record."""
+"""Support regional flood-method comparisons and trace the factors used.
+
+Flows in a comparison are recorded in cubic metres per second and are
+comparison-only values. The caller supplies verified source factor knots.
+
+Examples
+--------
+>>> result = interpolate(((10.0, 1.0), (20.0, 2.0)), 15.0, "linear", axis_unit="km²")
+>>> (result.value, result.weight, result.axis_unit)
+(1.5, 0.5, 'km²')
+"""
 
 from dataclasses import dataclass, field
 from itertools import pairwise
@@ -39,11 +49,26 @@ _TRACE_UNITS = {
 
 
 def fringe_warning(reference: str) -> tuple[str, ...]:
+    """Format the provenance warning for a fringe-region comparison.
+
+    Parameters
+    ----------
+    reference : str
+        Reference identifying the fringe use outside the nominated region.
+
+    Returns
+    -------
+    tuple of str
+        One warning with the supplied reference, or an empty tuple for
+        a blank reference.
+    """
     return ("Fringe comparison outside nominated region: " + reference,) if reference.strip() else ()
 
 
 @dataclass(frozen=True)
 class Factor:
+    """Record an interpolated factor and its source knots, mode and weight."""
+
     value: float
     lower: float
     upper: float
@@ -57,7 +82,32 @@ class Factor:
 def interpolate(
     nodes: tuple[tuple[float, float], ...], x: float, mode: Interpolation, *, axis_unit: str | None = None
 ) -> Factor:
-    """No extrapolation. Semi-log uses log area and linear factor."""
+    """Interpolate a factor within verified source knots.
+
+    Parameters
+    ----------
+    nodes : tuple of tuple of float
+        Ordered pairs of finite axis values and positive finite dimensionless
+        factors. Axis values must increase strictly and be positive for log modes.
+    x : float
+        Finite interpolation position in the same units as the knot axis.
+    mode : {'linear', 'semi-log', 'log-log'}
+        Use linear axes, a logarithmic input axis, or logarithmic input and
+        factor axes, respectively.
+    axis_unit : str or None
+        Input-axis unit to carry into the trace.
+
+    Returns
+    -------
+    Factor
+        Factor value and its bracketing knots, interpolation weight and mode.
+        Exact knot matches return the source factor and a zero weight.
+
+    Raises
+    ------
+    ValueError
+        If knots, position or mode are invalid, or the position requires extrapolation.
+    """
     if not nodes or type(x) not in (float, int) or not isfinite(x):
         msg = "Missing nodes or invalid interpolation position"
         raise ValueError(msg)
@@ -83,6 +133,8 @@ def interpolate(
 
 @dataclass(frozen=True)
 class Comparison:
+    """Record a comparison flow in cubic metres per second with source evidence."""
+
     catchment_id: str
     method: str
     source_ari_years: int
@@ -96,6 +148,7 @@ class Comparison:
     flow_unit: str = field(default=FLOW_UNIT, init=False)
 
     def __post_init__(self) -> None:
+        """Validate the comparison flow and numerical inputs."""
         if (
             isinstance(self.flow_m3s, bool)
             or not isfinite(self.flow_m3s)
