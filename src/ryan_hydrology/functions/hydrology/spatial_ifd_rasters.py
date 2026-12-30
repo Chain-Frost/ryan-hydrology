@@ -39,6 +39,8 @@ class _Dataset(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class ReferenceGrid:
+    """Hold reference depths in mm and a grid-aligned validity mask."""
+
     spec: GridSpec
     depths_mm: npt.NDArray[np.float64]
     valid: npt.NDArray[np.bool_]
@@ -46,6 +48,8 @@ class ReferenceGrid:
 
 @dataclass(frozen=True, slots=True)
 class Comparison:
+    """Summarize candidate-minus-reference depth errors on valid cells."""
+
     compared_cells: int
     reference_nodata_cells: int
     mean_bias_mm: float
@@ -91,11 +95,39 @@ def _reference_spec(dataset: _Dataset, *, assume_crs: str | None) -> GridSpec:
 
 
 def read_reference_raster(path: Path, *, assume_crs: str | None = None, assume_wgs84: bool = False) -> ReferenceGrid:
-    """Read a single-band, geographic depth raster with explicit datum and NoData handling.
+    """Read a single-band geographic depth raster and its validity mask.
 
-    Caller verifies the event, units (mm) and original raster provenance. No
-    reprojection or resampling is performed. A missing CRS is never assumed by
-    default. Projected and other-datum rasters require separate reconciliation.
+    Parameters
+    ----------
+    path : pathlib.Path
+        Reference raster with a north-up, unrotated grid and square cells
+        in angular degrees. The caller confirms event, units (mm) and provenance.
+    assume_crs : str, optional
+        Confirmed datum for an input without embedded CRS. Supply GDA94
+        (EPSG:4283) or WGS84 (EPSG:4326). An embedded CRS must agree with
+        an explicit assumption.
+    assume_wgs84 : bool, optional
+        Explicitly confirm WGS84, equivalent to setting `assume_crs` to
+        EPSG:4326.
+
+    Returns
+    -------
+    ReferenceGrid
+        Native grid geometry, float64 rainfall depths in mm and a boolean
+        validity mask. The mask excludes source NoData. Transform
+        coordinates are rounded to ten decimal places in degrees before
+        converting from corners to centres.
+
+    Raises
+    ------
+    ValueError
+        Unsupported, missing or conflicting CRS, unsupported grid geometry,
+        multiple bands, no valid cells or nonpositive or nonfinite valid depths.
+
+    Notes
+    -----
+    The reader preserves cell registration and native datum. Reconcile
+    projected and other-datum inputs separately before comparison.
     """
     if assume_wgs84:
         if assume_crs is not None and assume_crs != WGS84:
@@ -126,11 +158,38 @@ def _validate_depths(spec: GridSpec, values: npt.NDArray[np.float64], valid: npt
 
 
 def compare_reference(grid: SpatialIFDGrid, reference: ReferenceGrid) -> Comparison:
-    """Compare exact matching cells, reporting excluded reference NoData explicitly.
+    """Compare rainfall depths on the valid reference footprint.
 
-    The caller must independently verify that the reference is for the same
-    event and source baseline. No numerical acceptance tolerance is inferred.
-    A reference with NoData only establishes comparison on its valid footprint.
+    Parameters
+    ----------
+    grid : SpatialIFDGrid
+        Candidate event depths in mm, finite and positive throughout.
+    reference : ReferenceGrid
+        Reference depths in mm and an explicit validity mask. Valid depths
+        must be positive and finite. The grid specifications must match
+        exactly, including coordinates, spacing, dimensions and CRS.
+
+    Returns
+    -------
+    Comparison
+        Counts of compared cells and excluded reference NoData cells,
+        mean signed bias (candidate minus reference), maximum and mean
+        absolute error, and root-mean-square error, all in mm. Maximum
+        absolute relative error is in percent of the corresponding
+        reference depth.
+
+    Raises
+    ------
+    ValueError
+        Grids are misaligned, dimensions or masks are inconsistent,
+        the reference has no valid cells, or required depths are nonpositive
+        or nonfinite.
+
+    Notes
+    -----
+    Confirm event identity and source baseline before interpretation.
+    Statistics weight every valid cell equally. Apply independently
+    justified acceptance criteria to the valid footprint only.
     """
     if grid.spec != reference.spec:
         msg = "Reference and candidate grids are not exactly aligned"
@@ -152,10 +211,44 @@ def compare_reference(grid: SpatialIFDGrid, reference: ReferenceGrid) -> Compari
 
 
 def weighted_depth(grid: SpatialIFDGrid, areas_m2: npt.NDArray[np.float64]) -> float:
-    """Mean rainfall over supplied physical intersection areas in square metres.
+    """Calculate area-weighted mean rainfall depth.
 
-    Zero weights exclude cells. This does not derive areas from geographic cell
-    counts; callers must compute actual catchment/cell intersection areas.
+    Parameters
+    ----------
+    grid : SpatialIFDGrid
+        One event's native raster of cell-centre rainfall depths in mm.
+        Cells with positive weights require finite positive depths.
+    areas_m2 : numpy.ndarray
+        Grid-aligned catchment and cell intersection areas in m². Values must
+        be finite and nonnegative, with at least one positive area.
+
+    Returns
+    -------
+    float
+        Mean depth in mm, given by the sum of depth times area divided
+        by the sum of contributing areas.
+
+    Raises
+    ------
+    ValueError
+        Invalid area or depth values, mismatched dimensions or no
+        positively weighted cells.
+
+    Notes
+    -----
+    Zero areas exclude cells. Compute physical intersection areas before
+    calling, even when geographic cells have equal angular spacing.
+    Area weighting treats each cell's point-sampled depth as
+    representative of its intersected area.
+
+    Examples
+    --------
+    >>> from ryan_hydrology.functions.hydrology.spatial_ifd import GDA94, IFDSource
+    >>> spec = GridSpec(Decimal("-31"), Decimal("116"), 1, 2)
+    >>> source = IFDSource(("AllIFDDatasets", "BoM IFD Depths"), "example", GDA94)
+    >>> grid = SpatialIFDGrid(spec, source, 60, 1, np.array([[10.0, 30.0]]), 2, 0)
+    >>> round(weighted_depth(grid, np.array([[1.0, 3.0]])), 6)
+    25.0
     """
     if areas_m2.shape != grid.depths_mm.shape or not np.isfinite(areas_m2).all() or np.any(areas_m2 < 0):
         msg = "Areas must match the grid and be finite and nonnegative"
@@ -174,11 +267,38 @@ def write_geotiff(
     reference_depth_mm: float | None = None,
     catchment_area_m2: float | None = None,
 ) -> None:
-    """Export depth or multiplier with native geographic CRS and provenance tags.
+    """Export an event's depths or multipliers as a geographic GeoTIFF.
 
-    Stage a complete single-file GeoTIFF beside the destination, then publish
-    via a hard link (atomic no-clobber). A filesystem without hard-link support
-    fails closed. No sidecars or existing files are replaced.
+    Parameters
+    ----------
+    path : pathlib.Path
+        New destination ending in .tif or .tiff in an existing directory.
+    grid : SpatialIFDGrid
+        Native geographic cell geometry, event, source and finite
+        positive depths in mm.
+    reference_depth_mm : float, optional
+        Finite positive divisor in mm to write dimensionless multipliers.
+        Omit to write the original depths.
+    catchment_area_m2 : float, optional
+        Finite positive catchment area in m² for normalization provenance.
+        Supply the corresponding catchment mean as `reference_depth_mm`.
+
+    Raises
+    ------
+    ValueError
+        Invalid or inconsistent normalization inputs, unresolved request
+        CRS, invalid depth values or unsupported file extension.
+    FileExistsError
+        Destination already exists.
+    OSError
+        File creation or hard-link publication fails.
+
+    Notes
+    -----
+    Write single-band float64 values with tags for the source, cache
+    snapshot, native and request CRS, event, units and normalization. Stage
+    the complete file beside the destination and publish through an
+    exclusive hard link. The filesystem must support hard links.
     """
     if catchment_area_m2 is not None and (
         reference_depth_mm is None or not isfinite(catchment_area_m2) or catchment_area_m2 <= 0

@@ -1,9 +1,7 @@
 """Physical catchment/cell intersection weights for geographic spatial IFD grids.
 
-Intersect in the stated geographic CRS before calculating signed
-ellipsoidal areas. Densification approximates the straight lon/lat edges
-(including parallels) by short geodesic segments. No equal-cell-area shortcut
-or silent partial-extent normalisation is used.
+Intersect polygons in the native geographic CRS and measure the resulting
+areas on the corresponding ellipsoid.
 """
 
 from __future__ import annotations
@@ -41,13 +39,14 @@ class CatchmentWeights:
     covered_area_m2: float
 
     def mean_depth(self, grid: SpatialIFDGrid) -> float:
+        """Calculate the area-weighted depth in mm on the same grid specification."""
         if grid.spec != self.spec:
             msg = "Catchment weights and rainfall grid are not aligned"
             raise ValueError(msg)
         return weighted_depth(grid, self.areas_m2)
 
     def multipliers(self, grid: SpatialIFDGrid) -> npt.NDArray[np.float64]:
-        """Normalize to the physical catchment mean (not the grid-cell mean)."""
+        """Divide every grid cell by the catchment's area-weighted mean depth."""
         return grid.multipliers(self.mean_depth(grid))
 
 
@@ -95,13 +94,50 @@ def _validate_catchment(spec: GridSpec, catchment: BaseGeometry) -> None:
 
 
 def catchment_weights(spec: GridSpec, catchment: BaseGeometry) -> CatchmentWeights:
-    """Calculate ellipsoidal areas of every cell/catchment intersection in m².
+    """Calculate ellipsoidal areas of every catchment and cell intersection.
 
-    Input coordinates must already use spec.crs, longitude then latitude, with
-    no antimeridian crossing. The grid must cover the whole catchment. Holes,
-    multipart geometries and fractional cells are supported. The adopted
-    segment length and independent area-closure check are approximation
-    controls; engineering acceptance of genuine polygons remains separate.
+    Parameters
+    ----------
+    spec : GridSpec
+        Entire catchment-covering raster geometry in GDA94 or WGS84.
+    catchment : shapely.geometry.Polygon or shapely.geometry.MultiPolygon
+        Valid nonempty geometry, with longitude then latitude in decimal
+        degrees in `spec.crs`. Longitude must be within ±180°, latitude
+        strictly within ±85°, and longitude span below 180°. Supply a
+        geometry that stays on one side of the antimeridian. Holes and
+        multipart catchments are supported.
+
+    Returns
+    -------
+    CatchmentWeights
+        Grid-aligned intersection areas in m², with zero for cells with
+        no overlap area. Includes the independently calculated catchment
+        area and sum of intersections, both in m².
+
+    Raises
+    ------
+    ValueError
+        Invalid geometry or bounds, incomplete grid coverage, nonpositive
+        or nonfinite catchment area, or failure of area closure.
+
+    Notes
+    -----
+    Intersect in the supplied longitude-latitude plane. Densify straight
+    polygon edges, including parallels, to a maximum segment length of
+    0.001° before calculating ellipsoidal areas. Use GRS80 for GDA94 or WGS84
+    for WGS84. The summed intersection areas must match the independent
+    area within a relative tolerance of 1e-6. These settings control
+    approximation error. Review real catchment geometries independently
+    before engineering use.
+
+    Examples
+    --------
+    >>> from decimal import Decimal
+    >>> spec = GridSpec(Decimal("-31"), Decimal("116"), 1, 2)
+    >>> polygon = box(115.99, -31.01, 116.01, -30.99)
+    >>> weights = catchment_weights(spec, polygon)
+    >>> (weights.areas_m2 > 0).tolist()
+    [[True, False]]
     """
     _validate_catchment(spec, catchment)
     geod = Geod(ellps="GRS80" if spec.crs == GDA94 else "WGS84")
@@ -121,11 +157,30 @@ def catchment_weights(spec: GridSpec, catchment: BaseGeometry) -> CatchmentWeigh
 
 
 def read_catchment_polygon(path: Path, *, layer: str | None = None, crs: str = GDA94) -> Polygon | MultiPolygon:
-    """Read and explicitly union polygons from one layer in the stated grid CRS.
+    """Read and union polygons from one vector layer in the grid CRS.
 
-    Reject missing CRS, nonpolygon or invalid features and ambiguous layer
-    selection. Reproject other datums/projected inputs explicitly before use.
-    Use separate calls/inputs to retain distinct subcatchment identities.
+    Parameters
+    ----------
+    path : pathlib.Path
+        Vector dataset with an explicit geographic CRS.
+    layer : str, optional
+        Selected layer. Omit only when the source has exactly one layer.
+    crs : str, optional
+        Required grid CRS, GDA94 (EPSG:4283, default) or WGS84 (EPSG:4326).
+        Reproject other inputs before calling.
+
+    Returns
+    -------
+    shapely.geometry.Polygon or shapely.geometry.MultiPolygon
+        Union of all valid features in the chosen layer, in longitude,
+        latitude order and decimal degrees. Use separate calls on separate
+        inputs to retain distinct subcatchment identities.
+
+    Raises
+    ------
+    ValueError
+        Unsupported, missing or mismatched CRS, ambiguous layer selection,
+        missing or invalid feature geometry, or an invalid or empty union.
     """
     if crs not in SUPPORTED_GRID_CRS:
         msg = "Catchment CRS must be GDA94 or WGS84"
