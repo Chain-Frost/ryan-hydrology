@@ -78,6 +78,9 @@ Keep the synthetic packing and corruption checks in the ordinary CI suite.
 Follow the [shared NumPy documentation standard](https://github.com/Chain-Frost/ryan-tools/blob/main/docs/DEVELOPMENT_GUIDE.md#scientific-documentation-standard).
 Record units, assumptions, source evidence, bounds and result interpretation in the owning function.
 Keep deterministic examples small and use regression tests for numerical qualification.
-Add import-safe modules to both the scientific-docstrings list in pyproject.toml and the Ruff NumPy
-scope in ruff.toml. The pinned specialist runtime action checks public functions and runs those
-examples against the installed wheel once on Windows Python 3.11. Keep numpydoc out of runtime extras.
+Add import-safe modules that define public scientific functions to both the scientific-docstrings
+list in pyproject.toml and the Ruff NumPy scope in ruff.toml. The pinned specialist runtime action
+checks the defining modules and runs their examples against the installed wheel once on Windows
+Python 3.11. For a re-export-only facade, keep its defining modules in the list and verify that
+the exported objects share their identity in the installed smoke check. Keep numpydoc out of
+runtime extras.

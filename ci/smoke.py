@@ -8,10 +8,15 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TypedDict, cast
 
+from ryan_hydrology import frequency
 from ryan_hydrology.bom_ifd import ARRFormatError, parse_bom_ifd_csv, read_bom_ifd_csv
-from ryan_hydrology.frequency import aep_from_one_in_x
+from ryan_hydrology.functions.hydrology import event_frequency
 
-if aep_from_one_in_x(100) != 1.0:
+if any(getattr(frequency, name) is not getattr(event_frequency, name) for name in frequency.__all__):
+    message = "Frequency facade must preserve the original function and type objects"
+    raise SystemExit(message)
+
+if frequency.aep_from_one_in_x(100) != 1.0:
     message = "Base API check failed"
     raise SystemExit(message)
 
