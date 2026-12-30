@@ -9,6 +9,7 @@ import pytest
 from ryan_hydrology.functions.hydrology.rainfall_inputs import (
     Event,
     IFDContext,
+    IFDResult,
     IFDRow,
     Location,
     Receipt,
@@ -56,7 +57,7 @@ def normalize(
     required: IFDContext = CONTEXT,
     events: tuple[Event, ...] = (EVENT,),
     reference_only: bool = False,
-):
+) -> IFDResult:
     return normalize_ifd(
         rows,
         source or receipt(path),

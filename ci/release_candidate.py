@@ -68,7 +68,7 @@ def github(endpoint: str) -> bytes:
     if cli is None:
         message = "GitHub CLI is required"
         raise FileNotFoundError(message)
-    return subprocess.check_output([str(Path(cli).resolve()), "api", *GITHUB_API_HEADERS, endpoint], timeout=120)
+    return subprocess.check_output([str(Path(cli).resolve()), "api", *GITHUB_API_HEADERS, endpoint], timeout=120)  # noqa: S603 - resolved GitHub CLI and repository API endpoint
 
 
 def github_object(endpoint: str) -> dict[str, object]:
@@ -314,11 +314,11 @@ def main() -> None:
     candidate = replace(candidate, artifact_id=artifact_id)
     if stamped:
         run_number = positive_id(str(run.get("run_number")))
-        subprocess.run([sys.executable, "-I", "ci/auto_release.py", str(run_number)], check=True)
+        subprocess.run([sys.executable, "-I", "ci/auto_release.py", str(run_number)], check=True)  # noqa: S603 - repository script with validated run number
     payload = github(f"repos/{candidate.repository}/actions/artifacts/{candidate.artifact_id}/zip")
     version, filename, wheel_digest = stage_wheel(Path.cwd(), candidate, payload, digest)
     if args.preflight or auto:
-        subprocess.run(
+        subprocess.run(  # noqa: S603 - repository policy script via this interpreter
             [sys.executable, "-I", "ci/policy.py", candidate.name, "--release"],
             check=True,
             env={**os.environ, "EXPECTED_SHA256": wheel_digest},
