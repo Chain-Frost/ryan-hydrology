@@ -16,6 +16,8 @@ UNITS = {
 
 @dataclass(frozen=True)
 class Review:
+    """Describe regional, physical and historical rainfall evidence for one catchment."""
+
     catchment_id: str
     regions: tuple[str, ...]
     region_status: str
@@ -36,12 +38,16 @@ class Review:
 
 @dataclass(frozen=True)
 class Finding:
+    """Record a screening status and its supporting reason."""
+
     status: str
     reason: str
 
 
 @dataclass(frozen=True)
 class Record:
+    """Collect the source event, screening findings and available input quantities."""
+
     catchment_id: str
     method: str
     requested_frequency: int
@@ -81,15 +87,59 @@ class Record:
 
 
 def candidate_methods(regions: tuple[str, ...]) -> tuple[str, ...]:
-    """List catalogue entries for declared region(s), never infer or select a method."""
+    """List catalogue entries for the declared ARR1987 regions.
+
+    Parameters
+    ----------
+    regions : tuple of str
+        Region labels declared by the caller.
+
+    Returns
+    -------
+    tuple of str
+        Matching branch IDs in catalogue order, including held entries.
+        No matches give an empty tuple.
+
+    Examples
+    --------
+    >>> from ryan_hydrology.functions.hydrology.arr1987.screening import candidate_methods
+    >>> candidate_methods(("unknown",))
+    ()
+    """
     return tuple(m.identifier for m in METHODS.values() if m.region in regions)
 
 
 def screen(review: Review, method_id: str, frequency: int, frequency_kind: str = "ARI_year") -> Record:  # noqa: C901 - retain the benchmarked validation and calculation order
-    """Audit region, physical classification, units, sample bounds, rainfall and gates.
+    """Review the inputs for one nominated ARR1987 Book IV branch.
 
-    The immutable source/engineering hold is never overridable by a runtime review.
-    Method-specific rainfall calculation and qualification stay with PR #13.
+    Parameters
+    ----------
+    review : Review
+        Confirmed full-catchment region and independent physical evidence,
+        geometry and slope references, and historical rainfall evidence.
+        Supply quantities as area (km²), mainstream length (km), equal-area
+        mainstream slope (m/km), mean annual rainfall (mm/year), and clearing
+        (%) where required.
+    method_id : str
+        Explicit branch ID from the catalogue.
+    frequency : int
+        Source ARI in years. Supported events are 2, 5, 10, 20 and 50.
+    frequency_kind : str, default='ARI_year'
+        Frequency label. Only the original ARI convention is accepted.
+
+    Returns
+    -------
+    Record
+        Canonical input values and derived length times slope in metres where
+        available, evidence, ordered findings and matching catalogue IDs.
+        Nominal AEP labels are descriptive. Flow is always absent and an
+        engineering hold is always recorded.
+
+    Notes
+    -----
+    Branch-specific published sample and factor-table bounds are inclusive.
+    PRM requires historical ARR1987 point IFD provenance. Exact event and
+    duration qualification is downstream of this preflight.
     """
     findings: list[Finding] = []
     effective: dict[str, float] = {}

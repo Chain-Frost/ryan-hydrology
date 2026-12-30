@@ -36,6 +36,8 @@ SOURCE_SHA256 = "757d6ccffd2d60251d12ee21ec482f67cf85c3545fe7542c12b1cceeeff06fb
 
 @dataclass(frozen=True)
 class Rainfall:
+    """Describe a historical depth, requested centroid and sampled source node."""
+
     depth: Quantity
     edition: str
     duration_min: int
@@ -59,6 +61,8 @@ class Rainfall:
 
 @dataclass(frozen=True)
 class Review:
+    """Collect geometry, agricultural clearing, physical and rainfall evidence."""
+
     catchment_id: str
     geometry: Mapping[str, Quantity]
     geometry_reference: str
@@ -77,12 +81,16 @@ class Review:
 
 @dataclass(frozen=True)
 class Finding:
+    """Record a screening status and its supporting reason."""
+
     status: str
     reason: str
 
 
 @dataclass(frozen=True)
 class Record:
+    """Collect the held Wheatbelt event, findings and rainfall trace."""
+
     catchment_id: str
     method: str
     source_ari_years: int | None
@@ -265,11 +273,33 @@ def _rainfall_coherence(entries: tuple[Rainfall, ...]) -> tuple[Finding, ...]:
 
 
 def required_rainfall_events(frequency: int, frequency_kind: str = "ARI_year") -> tuple[tuple[int, int], ...]:
-    """Return (duration_min, source_ari_years) requests; never convert to annual AEP.
+    """List the historical rain depths needed for a Wheatbelt comparison.
 
-    The rare events need the Q20 anchor, not a 50/100-year regression depth.
-    The additional 50-year depths are proposed sample-screening context only.
-    No receipt acquisition, numerical evaluation or engineering approval.
+    Parameters
+    ----------
+    frequency : int
+        Original partial-series ARI in years, one of 2, 5, 10, 20, 50 or 100.
+    frequency_kind : str, default='ARI_year'
+        Frequency label. Only the original ARI convention is accepted.
+
+    Returns
+    -------
+    tuple of tuple of int
+        Three (duration in minutes, source ARI in years) requests. The
+        regression request uses 720 minutes at the event ARI through 20
+        years. For 50 and 100 years it uses the 20-year anchor. The other
+        requests are the 50-year depths at 720 and 1440 minutes for screening.
+
+    Raises
+    ------
+    ValueError
+        The request does not identify a supported source ARI.
+
+    Examples
+    --------
+    >>> from ryan_hydrology.functions.hydrology.wheatbelt_screening import required_rainfall_events
+    >>> required_rainfall_events(100)
+    ((720, 20), (720, 50), (1440, 50))
     """
     if type(frequency) is not int or frequency_kind != "ARI_year" or frequency not in ARIS:
         msg = "Require a supported original source ARI in years."
@@ -278,7 +308,37 @@ def required_rainfall_events(frequency: int, frequency_kind: str = "ARI_year") -
 
 
 def screen(review: Review, method: str, frequency: int, frequency_kind: str = "ARI_year") -> Record:  # noqa: C901 - retain the benchmarked validation and calculation order
-    """Check declared inputs under a proposed policy; every request remains held."""
+    """Screen the declared inputs for a Flavell Wheatbelt event.
+
+    Parameters
+    ----------
+    review : Review
+        Reviewed cleared agricultural catchment, loam, representative storage
+        and comparable history. Supply area (km²), length (km), equal-area
+        slope (m/km), signed centroid degrees and historical ARR1987 rainfall
+        receipts in mm. Give agricultural, other and unknown clearing as
+        disjoint percentages that sum to 100.
+    method : str
+        FLAVELL_WHEATBELT_2012 is the supported method.
+    frequency : int
+        Original partial-series ARI in years, one of 2, 5, 10, 20, 50 or 100.
+    frequency_kind : str, default='ARI_year'
+        Frequency label. Only the original ARI convention is accepted.
+
+    Returns
+    -------
+    Record
+        Findings, geometry and rainfall diagnostics, evidence and nominal event
+        labels. The method remains held and cannot supply a flow estimate.
+
+    Notes
+    -----
+    Flavell (2012) §6. The proposed screen uses inclusive published marginals
+    and a 75% agricultural clearing threshold. Unknown clearing that straddles
+    the threshold requires review. Rainfall must match the declared centroid
+    and historical event, with both raw and manifest provenance. Rare events
+    use the Q20 rainfall anchor and retain a separate growth hold.
+    """
     findings: list[Finding] = []
     values: dict[str, float] = {}
 
@@ -425,7 +485,26 @@ def screen(review: Review, method: str, frequency: int, frequency_kind: str = "A
 
 
 def screen_events(review: Review) -> tuple[Record, ...]:
-    """Stable six-event held batch for a single catchment; no shared manifest claim."""
+    """Screen all six Flavell Wheatbelt events for one catchment.
+
+    Parameters
+    ----------
+    review : Review
+        One reviewed catchment with geometry, physical evidence and historical
+        ARR1987 centroid receipts spanning the events of interest.
+
+    Returns
+    -------
+    tuple of Record
+        Held records in ascending source ARI years. Rainfall coherence
+        findings across accepted receipts are propagated to every record, in
+        addition to event-specific findings.
+
+    Notes
+    -----
+    The cross-event check looks for decreasing 12-hour depths as ARI
+    increases and a 50-year 24-hour depth below the matching 12-hour depth.
+    """
     records = tuple(screen(review, METHOD, ari) for ari in ARIS)
     accepted: dict[tuple[int, int], Rainfall] = {}
     for record in records:

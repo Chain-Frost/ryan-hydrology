@@ -108,9 +108,11 @@ class Catchment:
 
     @property
     def identifier(self) -> str:
+        """Return the catchment identifier from the input row."""
         return self.values["catchment_id"]
 
     def number(self, field: str) -> float:
+        """Read a finite numeric field in its calculation units."""
         conversion = self.input_conversions.get(field)
         if conversion is not None and conversion.error:
             msg = "INVALID_INPUT"
@@ -130,6 +132,7 @@ class Catchment:
         return value
 
     def require(self, field: str) -> str:
+        """Read a required nonblank text field."""
         value = self.values.get(field, "").strip()
         if not value:
             msg = "MISSING_INPUT"
@@ -158,7 +161,30 @@ class MethodRun:
 
 
 def partial_series_aep_percent(ari: int) -> float:
-    """Annual exceedance probability if independent Poisson exceedances are assumed."""
+    """Convert a partial-series return period to annual exceedance probability.
+
+    Parameters
+    ----------
+    ari : int
+        Finite positive source average recurrence interval in years.
+
+    Returns
+    -------
+    float
+        Annual exceedance probability as a percentage under the independent
+        Poisson exceedance assumption, 100 * (1 - exp(-1 / ARI)).
+
+    Raises
+    ------
+    ValueError
+        The return interval is nonfinite or nonpositive.
+
+    Examples
+    --------
+    >>> from ryan_hydrology.functions.hydrology.regional_flow.methods import partial_series_aep_percent
+    >>> round(partial_series_aep_percent(20), 3)
+    4.877
+    """
     return aep_from_ari(ari, basis="partial")
 
 
@@ -172,12 +198,13 @@ def frequency_factor(method: Method, ari: int, area_km2: float) -> tuple[float, 
     ari : int
         50 or 100 source years.
     area_km2 : float
-        Full area in km² inside the published nodes.
+        Full area in km² within the published table bounds [0.1, 100000].
 
     Returns
     -------
-    tuple
-        Dimensionless factor and lower/upper areas, factors and log weight.
+    tuple of float and dict
+        Dimensionless factor and its interpolation trace, with lower and
+        upper node areas in km², node factors and dimensionless log weight.
 
     Raises
     ------
@@ -193,6 +220,7 @@ def frequency_factor(method: Method, ari: int, area_km2: float) -> tuple[float, 
 
     Examples
     --------
+    >>> from ryan_hydrology.functions.hydrology.regional_flow.methods import METHODS, frequency_factor
     >>> frequency_factor(METHODS[0], 50, 1000)[0]
     1.88
     """
@@ -213,7 +241,19 @@ def frequency_factor(method: Method, ari: int, area_km2: float) -> tuple[float, 
 
 
 def require_reviewed_geometry(c: Catchment) -> None:
-    """Respect the catchment handoff's engineering hold, even if fields are populated."""
+    """Check the source fields for an upstream engineering geometry hold.
+
+    Parameters
+    ----------
+    c : Catchment
+        Catchment row with geometry_source and slope_source provenance.
+
+    Raises
+    ------
+    InputError
+        Source evidence marks the geometry as held, even if numeric fields
+        are populated. Additional required-input checks belong to calculate.
+    """
     evidence = geometry_hold_evidence(c.values.get("geometry_source", ""), c.values.get("slope_source", ""))
     if evidence is not None:
         msg = "MISSING_INPUT"
@@ -221,6 +261,26 @@ def require_reviewed_geometry(c: Catchment) -> None:
 
 
 def positive(c: Catchment, field: str) -> float:
+    """Read a strictly positive catchment quantity in its calculation units.
+
+    Parameters
+    ----------
+    c : Catchment
+        Input row with values expressed in the method's calculation units.
+    field : str
+        Column name for the required quantity, such as area_km2.
+
+    Returns
+    -------
+    float
+        Finite positive numeric value in the field's calculation units.
+
+    Raises
+    ------
+    InputError
+        Missing, nonnumeric, nonfinite or nonpositive value, or a recorded
+        input conversion error.
+    """
     value = c.number(field)
     if value <= 0:
         msg = "INVALID_INPUT"
@@ -229,7 +289,37 @@ def positive(c: Catchment, field: str) -> float:
 
 
 def coordinates(c: Catchment, prefix: str) -> tuple[float, float]:
-    """Contract: signed longitude/latitude in EPSG:4326; southern WA only."""
+    """Read southern latitude and eastern longitude in EPSG:4326.
+
+    Parameters
+    ----------
+    c : Catchment
+        Input row whose coordinate_crs is EPSG:4326.
+    prefix : str
+        Prefix of the latitude and longitude fields, such as 'centroid' for
+        centroid_lat_deg and centroid_lon_deg.
+
+    Returns
+    -------
+    tuple of float
+        Latitude then longitude in degrees. Southern latitude is negative
+        and strictly between -90 and 0. East longitude is in (0, 180].
+
+    Raises
+    ------
+    InputError
+        Missing, invalid or out-of-range coordinates or an incompatible CRS.
+
+    Examples
+    --------
+    >>> from ryan_hydrology.functions.hydrology.regional_flow.methods import Catchment, coordinates
+    >>> c = Catchment({
+    ...     "coordinate_crs": "EPSG:4326", "centroid_lat_deg": "-22.5",
+    ...     "centroid_lon_deg": "118.5"
+    ... })
+    >>> coordinates(c, "centroid")
+    (-22.5, 118.5)
+    """
     if c.require("coordinate_crs") != "EPSG:4326":
         msg = "INVALID_INPUT"
         raise InputError(msg, "coordinate_crs must be EPSG:4326; transform before import")
@@ -241,6 +331,23 @@ def coordinates(c: Catchment, prefix: str) -> tuple[float, float]:
 
 
 def bracket_warning(name: str, v: float, lo: float, hi: float) -> str | None:
+    """Identify values outside a published Pilbara 2000 sample range.
+
+    Parameters
+    ----------
+    name : str
+        Diagnostic field name, including the unit where relevant.
+    v : float
+        Finite quantity in the same units as its bounds.
+    lo, hi : float
+        Inclusive lower and upper sample bounds.
+
+    Returns
+    -------
+    str or None
+        OUTSIDE_SAMPLE warning with the observed value and bounds, or None
+        if the value falls inside the range.
+    """
     if not lo <= v <= hi:
         return f"OUTSIDE_SAMPLE: {name}={v:.8g}; published 2000 sample [{lo}, {hi}]"
     return None
@@ -280,8 +387,20 @@ def calculate(  # noqa: C901 - retain the benchmarked validation and calculation
 
     Examples
     --------
-    For A=1000, S=2 and L=50, X≈1414.21 and F=2.5.
-    calculate(c, METHODS[0]).flows[50] uses 1.88 * Q20 at that node.
+    At A=1000 km², S=2 m/km and L=50 km, the effective shape is 2.5.
+    Table 3 gives Q50/Q20 = 1.88 at this area.
+
+    >>> from ryan_hydrology.functions.hydrology.regional_flow.methods import Catchment, METHODS, calculate
+    >>> c = Catchment({
+    ...     "area_km2": "1000", "mainstream_length_km": "50", "eas_m_per_km": "2",
+    ...     "coordinate_crs": "EPSG:4326", "centroid_lat_deg": "-22.5",
+    ...     "centroid_lon_deg": "118.5", "region": "pilbara_typical",
+    ...     "region_evidence": "region review", "geometry_source": "geometry review",
+    ...     "slope_source": "slope review", "slope_method": "equal_area_mainstream"
+    ... })
+    >>> run = calculate(c, METHODS[0])
+    >>> run.trace["shape_effective"], round(run.flows[50] / run.flows[20], 2)
+    (2.5, 1.88)
     """
     run = MethodRun()
     try:

@@ -45,7 +45,21 @@ class Omission:
 
 @dataclass(frozen=True)
 class StormReview:
-    """Ranked complete ensemble and the effects of removing one observation at a time."""
+    """Summarise a complete ensemble and the effect of removing each run.
+
+    Attributes
+    ----------
+    ranked : tuple[DurationReview, ...]
+        Descending arithmetic median discharge, with shorter durations first on ties.
+    critical_durations_min : tuple[int, ...]
+        All durations sharing the highest median, in ascending minutes.
+    gap_m3s : float
+        Difference between the two highest ranked medians in m³/s, zero on a tie.
+    gap_percent : float or None
+        Gap as a percentage of the highest median, undefined when that median is zero.
+    omissions : tuple[Omission, ...]
+        One sensitivity trial per omitted observation.
+    """
 
     ranked: tuple[DurationReview, ...]
     critical_durations_min: tuple[int, ...]
@@ -123,10 +137,12 @@ def review_storms(peaks: Iterable[StormPeak], *, durations_min: Iterable[int], t
 
     Parameters
     ----------
-    peaks
+    peaks : iterable of StormPeak
         Nonnegative discharge peaks in m³/s for one site, scenario and frequency.
-    durations_min, tps
-        Independently specified positive integer durations and temporal pattern IDs.
+    durations_min : iterable of int
+        At least two distinct planned durations in positive whole minutes.
+    tps : iterable of int
+        At least two distinct positive temporal pattern IDs required at every duration.
 
     Returns
     -------
@@ -140,10 +156,20 @@ def review_storms(peaks: Iterable[StormPeak], *, durations_min: Iterable[int], t
 
     Notes
     -----
-
     Exact median ties are co-critical. Equal peak observations sort by ascending
     numeric TP. Gap percent is relative to the highest median, undefined at zero.
-    With [5, 8, 12, 14] versus four 9s, 10 beats 9. Omitting 12 or 14 reverses this.
+
+    Examples
+    --------
+    Removing either high peak at 30 minutes reverses the ranking.
+
+    >>> from ryan_hydrology.functions.hydrology.storm_robustness import StormPeak, review_storms
+    >>> peaks = [StormPeak("A", f"{d}-{tp}", d, tp, q)
+    ...          for d, flows in [(30, [5, 8, 12, 14]), (60, [9] * 4)]
+    ...          for tp, q in enumerate(flows, 1)]
+    >>> review = review_storms(peaks, durations_min=[30, 60], tps=range(1, 5))
+    >>> review.critical_durations_min, [trial.removed.peak_m3s for trial in review.changes]
+    ((30,), [12, 14])
     """
     groups = _validated_groups(peaks, durations_min, tps)
     summaries: list[DurationReview] = []
