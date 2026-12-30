@@ -83,6 +83,26 @@ def test_explicit_preburst_uses_storm_il_without_double_reduction() -> None:
     assert result.status == ScreeningStatus.POSITIVE
 
 
+def test_rounded_preburst_and_burst_patterns_preserve_storm_water_balance() -> None:
+    event = DesignEvent(
+        "1%",
+        30,
+        8,
+        LossSpec(7, continuing_loss_mm_per_hour=4),
+        (TemporalPattern("rounded", 15, (24.9, 74.7)),),
+        Preburst(4, 20, (99.6,)),
+    )
+
+    # Normalisation gives 4 mm of preburst followed by 2 and 6 mm of burst.
+    # The final 15-minute bin consumes the last 1 mm of IL, leaving 5 mm.
+    # Continuing loss acts for 5/6 of that bin, removing 5/6 mm.
+    (result,) = screen_event(event)
+    assert result.status == ScreeningStatus.POSITIVE
+    assert result.excess_mm == pytest.approx(4 + 8 - 7 - 5 / 6, abs=1e-12)
+    assert result.max_bin_excess_mm == pytest.approx(25 / 6, abs=1e-12)
+    assert result.max_excess_rate_mm_per_hour == pytest.approx(50 / 3, abs=1e-12)
+
+
 def test_preburst_overflow_requires_full_storm() -> None:
     assert reduced_burst_initial_loss(30, 5) == 25
     with pytest.raises(ValueError, match="complete storm"):
