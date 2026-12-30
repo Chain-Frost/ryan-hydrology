@@ -94,7 +94,37 @@ def annualisation_policy(
     representative: params.Representative | None = None,
     critical_ranking: params.CriticalRanking | None = None,
 ) -> params.Policy:
-    """Resolve independent settings while preserving the existing TP statistic choices."""
+    """Resolve temporal-pattern statistics, representatives and ranking.
+
+    Parameters
+    ----------
+    tp_statistic : TPStatistic
+        Legacy statistic selector. Both 'upper_median' and 'median_upper'
+        default to the upper-middle representative. 'median_lower' defaults
+        to the lower middle, and 'mean' and 'median' have no representative.
+    statistic : params.Statistic or None, optional
+        Explicit statistic for the ensemble of closure durations.
+    representative : params.Representative or None, optional
+        Explicit policy for choosing a representative temporal pattern.
+    critical_ranking : params.CriticalRanking or None, optional
+        Explicit measure for ranking storm durations.
+
+    Returns
+    -------
+    params.Policy
+        Resolved settings. Overrides apply independently, so choosing an
+        explicit statistic retains the legacy representative unless overridden.
+
+    Raises
+    ------
+    ValueError
+        An unrecognised setting or an incompatible ranking and representative.
+
+    Examples
+    --------
+    >>> annualisation_policy("upper_median").statistic.value
+    'median_upper'
+    """
     method = params.STAT.MEDIAN_UPPER if tp_statistic == "upper_median" else params.STAT(tp_statistic)
     default_rep = {
         params.STAT.MEDIAN_LOWER: params.REP.LOWER_MIDDLE,
@@ -116,14 +146,59 @@ def select_critical_durations(
     representative: params.Representative | None = None,
     critical_ranking: params.CriticalRanking | None = None,
 ) -> tuple[DurationSelection, ...]:
-    """Require an explicit complete rectangular TP/duration/frequency grid.
+    """Select a critical duration at each frequency in a complete design grid.
 
-    Require a common nonempty source directory or explicit in-memory cohort
-    scope. At each frequency compare storm durations using the chosen ranking, and
-    use the calculated statistic of the governing duration for annualisation.
-    Tied durations choose the shortest storm. All statistics include zero closure.
-    The legacy ``tp_statistic`` maps to a statistic and default representative.
-    Explicit settings override each of those choices independently.
+    Parameters
+    ----------
+    events : sequence of DesignEvent
+        Uncensored, finite, nonnegative closure durations in hours. Each event
+        includes source and policy evidence. All share one source directory
+        or explicit cohort scope, location, scenario and closure policy.
+    expected_frequencies : sequence of float
+        Unique finite nonnegative frequencies in a common coordinate. This
+        selection sorts the coordinates and does not convert them.
+    expected_storm_hours : sequence of float
+        Unique finite positive storm durations in hours.
+    expected_tps : sequence of str
+        Unique nonblank temporal pattern identifiers.
+    tp_statistic : TPStatistic, default='upper_median'
+        Legacy setting for the statistic and default representative.
+    statistic : params.Statistic or None, optional
+        Override for the statistic applied to all temporal patterns,
+        including those with zero closure hours.
+    representative : params.Representative or None, optional
+        Override for the rule that identifies a representative pattern.
+    critical_ranking : params.CriticalRanking or None, optional
+        Override for the measure used to compare storm durations.
+
+    Returns
+    -------
+    tuple of DurationSelection
+        Selections in ascending frequency order. Each contains the closure
+        statistic used for annualisation, controlling duration in hours,
+        ranking value, optional representative and all events at that frequency.
+
+    Raises
+    ------
+    ValueError
+        Invalid settings, censored or mixed-cohort events, an invalid expected
+        grid or missing, duplicate or unexpected event members.
+
+    Notes
+    -----
+    Ranking ties select the shortest storm. Temporal patterns are evaluated in
+    sorted identifier order for stable representative selection.
+
+    Examples
+    --------
+    >>> identity = EventIdentity("event", "road", tp="TP01", source_directory="trial")
+    >>> event = DesignEvent(0.1, 2.0, identity, 1.0, False, "reviewed threshold")
+    >>> selection, = select_critical_durations(
+    ...     [event], expected_frequencies=[0.1], expected_storm_hours=[2.0],
+    ...     expected_tps=["TP01"]
+    ... )
+    >>> selection.critical_storm_hours, selection.point.closure_hours
+    (2.0, 1.0)
     """
     policy = annualisation_policy(
         tp_statistic, statistic=statistic, representative=representative, critical_ranking=critical_ranking

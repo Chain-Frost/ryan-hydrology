@@ -58,6 +58,7 @@ class HydraulicSeries:
     input_units: tuple[InputUnit, ...] = field(default=(), kw_only=True)
 
     def __post_init__(self) -> None:
+        """Check the time axis and alignment of supplied hydraulic values."""
         validate_time_axis(self.times_hours, max_gap_hours=None)
         for values in (self.discharge, self.depth, self.velocity):
             if values is not None and (
@@ -84,6 +85,7 @@ class TrafficabilityPolicy:
     magnitude: bool = False
 
     def __post_init__(self) -> None:
+        """Check the criterion, threshold and policy description."""
         if not self.description.strip() or not isfinite(self.threshold):
             msg = "Policy requires a description and finite threshold"
             raise ValueError(msg)
@@ -96,6 +98,7 @@ class TrafficabilityPolicy:
 
     @property
     def units(self) -> str:
+        """Return the canonical units for the configured criterion."""
         return {"discharge": "m³/s", "depth": "m", "velocity": "m/s", "depth_velocity": "m²/s"}[self.criterion]
 
     def evaluate(self, series: HydraulicSeries) -> tuple[float, ...]:
@@ -144,7 +147,45 @@ def assess_trafficability(
     max_gap_hours: float | None,
     method: IntervalMethod = "linear",
 ) -> ClosureAssessment:
-    """Assess one event using an explicitly configured hydraulic criterion."""
+    """Assess one event using an explicit hydraulic closure criterion.
+
+    Parameters
+    ----------
+    series : HydraulicSeries
+        One event and location with aligned observations at increasing times
+        in hours. Supply discharge in m³/s, depth in m or velocity in m/s as
+        required by the policy.
+    policy : TrafficabilityPolicy
+        Documented project threshold in criterion units. Closure requires
+        strict exceedance. For depth times velocity, units are m²/s and any
+        magnitude policy applies to the velocity operand.
+    max_gap_hours : float or None
+        Positive finite limit on adjacent sample gaps in hours. Use None to
+        accept any finite gap.
+    method : {'linear', 'previous'}, default='linear'
+        Interpolate threshold crossings in the sampled criterion, or hold
+        each criterion value until the next observation.
+
+    Returns
+    -------
+    ClosureAssessment
+        Event and unit provenance, criterion and closed-state samples, and
+        interval statistics in hours. Censored intervals give lower bounds
+        on closure duration.
+
+    Raises
+    ------
+    ValueError
+        Missing or nonfinite policy operands, an invalid interval method or
+        gaps exceeding the permitted spacing.
+
+    Examples
+    --------
+    >>> series = HydraulicSeries(EventIdentity("trial", "road"), (0, 1, 2), depth=(0, 2, 0))
+    >>> policy = TrafficabilityPolicy("depth", 1.0, "synthetic threshold")
+    >>> assess_trafficability(series, policy, max_gap_hours=1.0).result.total_hours
+    1.0
+    """
     values = policy.evaluate(series)
     result = calculate_closure_intervals(
         series.times_hours, values, policy.threshold, max_gap_hours=max_gap_hours, method=method
@@ -171,7 +212,44 @@ def assess_explicit_state(
     policy_description: str,
     max_gap_hours: float | None,
 ) -> ClosureAssessment:
-    """Consume caller-defined Boolean rules, holding state to the next sample."""
+    """Calculate closure intervals from caller-defined Boolean states.
+
+    Parameters
+    ----------
+    series : HydraulicSeries
+        Event and location provenance with increasing observation times in
+        hours. The supplied states determine closure.
+    closed : tuple of bool
+        One Boolean per observation. True means closed, and each state holds
+        until the next sample.
+    policy_description : str
+        Nonblank provenance identifying the caller's closure rule.
+    max_gap_hours : float or None
+        Positive finite limit on adjacent sample gaps in hours. Use None to
+        accept any finite gap.
+
+    Returns
+    -------
+    ClosureAssessment
+        Explicit states and interval statistics in hours, with censoring
+        when a crossing lies outside the observation window. Criterion values
+        encode open as 0 and closed as 1.
+
+    Raises
+    ------
+    ValueError
+        Invalid or misaligned states, missing policy description, invalid gap
+        limit or unsupported observation gap.
+
+    Examples
+    --------
+    >>> series = HydraulicSeries(EventIdentity("trial", "road"), (0, 1, 3))
+    >>> assess_explicit_state(
+    ...     series, (False, True, False), policy_description="synthetic state",
+    ...     max_gap_hours=2.0
+    ... ).result.total_hours
+    2.0
+    """
     if not policy_description.strip():
         msg = "Explicit state requires a policy description"
         raise ValueError(msg)

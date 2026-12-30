@@ -70,8 +70,17 @@ def leinster(review: g.Review, method: str, ari: int, *, fringe_reference: str =
 
     Examples
     --------
-    For A=4, L=4 and S=9, X=12 and F=4.
-    leinster(review, "GF-L12-S", 10) applies the 10-year coefficient row.
+    At A=4 km², L=4 km and S=9 m/km, the slope predictor is 12 and the
+    effective shape is 4. The slope branch uses equation 34 for 10 years.
+
+    >>> review = g.Review(
+    ...     "trial", 4, 4, "geometry review", "leinster",
+    ...     "representative_incised_channel", "physical review", 9,
+    ...     "equal_area_mainstream", "slope review"
+    ... )
+    >>> comparison = leinster(review, g.SLOPE, 10)
+    >>> round(comparison.flow_m3s, 3)
+    4.479
     """
     record = g.screen(review, method, ari)
     allowed = {"METHOD_NOT_QUALIFIED"}

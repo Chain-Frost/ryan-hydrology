@@ -7,7 +7,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from math import isfinite
 from pathlib import Path
-from typing import Any
 
 import fiona
 import numpy as np
@@ -70,7 +69,7 @@ def discover_catchments(
     return tuple(rows)
 
 
-def _polygon(geometry: Any, context: str) -> Polygon | MultiPolygon:
+def _polygon(geometry: object, context: str) -> Polygon | MultiPolygon:
     if not isinstance(geometry, (Polygon, MultiPolygon)) or geometry.is_empty or not geometry.is_valid:
         msg = f"{context}: expected valid nonempty polygon geometry"
         raise ValueError(msg)

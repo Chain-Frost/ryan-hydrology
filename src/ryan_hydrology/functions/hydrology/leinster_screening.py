@@ -22,6 +22,8 @@ ARIS = (2, 5, 10, 20, 50, 100)
 
 @dataclass(frozen=True)
 class Review:
+    """Collect reviewed Leinster geometry, slope and physical evidence."""
+
     catchment_id: str
     area_km2: float
     mainstream_length_km: float
@@ -102,6 +104,8 @@ class Review:
 
 @dataclass(frozen=True)
 class Record:
+    """Record the nominated regression, source event and screening findings."""
+
     review: Review
     method: str
     ari_years: int
@@ -117,7 +121,33 @@ def _within(value: float, lower: float, upper: float) -> bool:
 
 
 def screen(review: Review, method: str, ari_years: int) -> Record:  # noqa: C901 - retain the benchmarked validation and calculation order
-    """Apply conservative marginal checks without rounding or switching regressions."""
+    """Screen a nominated Flavell (2012) Leinster comparison.
+
+    Parameters
+    ----------
+    review : Review
+        Reviewed Leinster geometry and representative incised-channel
+        evidence. Supply full area (km²), mainstream length (km) and
+        equal-area slope (m/km) for the slope branch. Document the absence of
+        slope for the branch without slope.
+    method : str
+        GF-L12-S for the slope regression or GF-L12-N when slope is absent.
+    ari_years : int
+        Original source return interval, one of 2, 5, 10, 20, 50 or 100 years.
+
+    Returns
+    -------
+    Record
+        Ordered findings, raw shape L²/A and A times square root of slope when
+        calculable, and the source equation number for a supported request.
+        Flow is absent and the record always carries METHOD_NOT_QUALIFIED.
+
+    Notes
+    -----
+    Flavell (2012) §7.4 Table 11 and §7.5 equations 32-43. Checks use the
+    published marginal ranges with inclusive endpoints and unrounded
+    quantities. A failed slope check leaves the originally requested branch.
+    """
     reasons: list[str] = []
     equation = None
     if method not in (SLOPE, NO_SLOPE):

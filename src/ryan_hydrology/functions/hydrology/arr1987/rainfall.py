@@ -6,7 +6,35 @@ from .screening import Record, Review, screen
 
 
 def comparison_inputs(review: Review, method_id: str, ari: int, *, fringe_reference: str = "") -> Record:
-    """Retain method holds. The arid comparison has no multi-site envelope."""
+    """Screen inputs to an ARR1987 Book IV regional comparison.
+
+    Parameters
+    ----------
+    review : Review
+        Catchment geometry, regional and physical review, and historical
+        rainfall evidence. Use the canonical units required by screen.
+    method_id : str
+        Nominated Book IV Index Flood Method (IFM) or Probabilistic Rational
+        Method (PRM) branch identifier.
+    ari : int
+        Original source ARI in years, one of 2, 5, 10, 20 or 50.
+    fringe_reference : str, optional
+        Evidence for comparing an adjacent branch. Region differences can be
+        allowed only for a declared confirmed region or reviewed crossing of
+        known ARR1987 regions.
+
+    Returns
+    -------
+    Record
+        Screened values and all original findings, including the source and
+        engineering hold. The Eastern Goldfields PRM also retains its
+        unverified applicability finding.
+
+    Raises
+    ------
+    ValueError
+        One or more screening findings prevent using the comparison inputs.
+    """
     record = screen(review, method_id, ari)
     allowed = {"METHOD_BLOCKED"}
     if method_id == "ARR1987_EASTERN_GOLDFIELDS_PRM":
@@ -64,8 +92,20 @@ def rainfall_requests(
 
     Examples
     --------
-    rainfall_requests(review, "ARR1987_PILBARA_PRM")[0].duration_hours
-    For A=100 km² this gives about 3.22 hours.
+    >>> from .screening import Quantity
+    >>> method = METHODS["ARR1987_PILBARA_PRM"]
+    >>> review = Review(
+    ...     "trial", ("pilbara",), "confirmed", "region review",
+    ...     method.physical_class, "confirmed", "physical review",
+    ...     "geometry review", "equal_area_mainstream", "slope review",
+    ...     {"area_km2": Quantity(100, "km²"), "mainstream_length_km": Quantity(20, "km"),
+    ...      "eas_m_per_km": Quantity(3, "m/km"), "mar_mm": Quantity(300, "mm/year")},
+    ...     "ARR1987_chart", "historical MAR review", "ARR1987",
+    ...     "archived curve review", "input_checks_passed_not_engineering_approved"
+    ... )
+    >>> requests = rainfall_requests(review, method.identifier)
+    >>> round(requests[0].duration_hours, 3), [event.ari_year for event in requests]
+    (3.222, [2, 5, 10, 20, 50])
     """
     method = METHODS.get(method_id)
     if method is None or not method.source_available:

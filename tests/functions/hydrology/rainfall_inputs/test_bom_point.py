@@ -80,7 +80,7 @@ def source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Recei
         values=((Decimal(10), Decimal(30), Decimal(12)), (Decimal(20), Decimal(45), Decimal(24))),
     )
 
-    def parse(raw_bytes: bytes, *, source_unit: str):
+    def parse(raw_bytes: bytes, *, source_unit: str) -> SimpleNamespace:
         assert raw_bytes == raw
         assert source_unit == table.rainfall_unit
         return table

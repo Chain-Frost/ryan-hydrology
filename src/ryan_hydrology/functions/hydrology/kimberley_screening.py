@@ -41,6 +41,8 @@ UNITS = MappingProxyType(
 
 @dataclass(frozen=True)
 class Rainfall:
+    """Describe a historical centroid depth and its source and manifest receipts."""
+
     depth: Quantity
     edition: str
     duration_min: int
@@ -62,6 +64,8 @@ class Rainfall:
 
 @dataclass(frozen=True)
 class Review:
+    """Collect reviewed geometry, regional and physical evidence, and optional rainfall."""
+
     catchment_id: str
     quantities: Mapping[str, Quantity]
     geometry_reference: str
@@ -85,12 +89,16 @@ class Review:
 
 @dataclass(frozen=True)
 class Finding:
+    """Record a screening status and its supporting reason."""
+
     status: str
     reason: str
 
 
 @dataclass(frozen=True)
 class Record:
+    """Collect the requested event and held Kimberley screening evidence."""
+
     catchment_id: str
     method: str
     requested_frequency: int
@@ -242,7 +250,36 @@ def _digest(value: str) -> bool:
 
 
 def screen(review: Review, method: str, frequency: int, frequency_kind: str = "ARI_year") -> Record:  # noqa: C901 - retain the benchmarked validation and calculation order
-    """Check nominated method and event; always return a held, non-numerical record."""
+    """Screen a nominated Flavell (2012) Kimberley method and event.
+
+    Parameters
+    ----------
+    review : Review
+        Reviewed full-catchment region, rugged inland physical evidence and
+        geometry with area (km²), mainstream length (km), equal-area slope
+        (m/km) and signed centroid degrees. Supply the matching 24-hour
+        baseline ARR1987 centroid receipt in mm when the method uses rainfall.
+    method : str
+        AREA, SLOPE or MAXIMUM. MAXIMUM requires both component methods.
+    frequency : int
+        Original partial-series ARI in years, one of 2, 5, 10, 20, 50 or 100.
+    frequency_kind : str, default='ARI_year'
+        Frequency label. Only the original ARI convention is accepted.
+
+    Returns
+    -------
+    Record
+        Held screening record with sorted diagnostics, source locator,
+        receipt identity and all findings. Nominal AEP is a label. Inspect
+        findings even when the top-level status is METHOD_NOT_QUALIFIED.
+
+    Notes
+    -----
+    Flavell (2012) §5, equations 14-25. The slope branch at 2 and 5 years
+    does not require rainfall. Geometry on hold supplies no numerical
+    diagnostics or rainfall enrichment. No accepted calibration envelope or
+    joint-support policy is registered by this screen.
+    """
     findings: list[Finding] = []
     values: dict[str, float] = {}
 
@@ -389,7 +426,42 @@ def review_from_geometry_row(
     physical_class: str,
     physical_reference: str,
 ) -> Review:
-    """Map PR #33's reviewed export; never infer Kimberley classification from its region field."""
+    """Build a Kimberley review from a reviewed geometry export row.
+
+    Parameters
+    ----------
+    row : mapping of str to str
+        Catchment and geometry export fields, including area (km²),
+        mainstream length (km), equal-area slope (m/km), signed centroid
+        degrees, EPSG:4326 and source references.
+    region : str
+        Independently reviewed full-catchment region.
+    region_reference : str
+        Evidence for the Kimberley region classification.
+    physical_class : str
+        Independently reviewed physical classification, typically rugged_inland
+        for eligible comparisons.
+    physical_reference : str
+        Evidence for the physical classification.
+
+    Returns
+    -------
+    Review
+        Geometry and independent classifications with original region evidence.
+        Missing provenance, incompatible export region, unsupported CRS or
+        slope method, or upstream geometry holds produce a held review
+        with no geometry quantities.
+
+    Examples
+    --------
+    >>> review = review_from_geometry_row(
+    ...     {"catchment_id": "trial"}, region="central_kimberley",
+    ...     region_reference="review", physical_class="rugged_inland",
+    ...     physical_reference="inspection"
+    ... )
+    >>> review.catchment_id, review.geometry_held
+    ('trial', True)
+    """
     geometry = row.get("geometry_source", "")
     slope = row.get("slope_source", "")
     original_region = row.get("region", "")
@@ -480,20 +552,70 @@ class HistoricalCurveResult(Protocol):
     """Structural boundary matching PR #32 ARR87ContinuousResult, without importing its branch."""
 
     @property
-    def requested(self) -> _Location: ...
+    def requested(self) -> _Location:
+        """Return the requested catchment centroid."""
+        ...
+
     @property
-    def receipt(self) -> _Receipt: ...
+    def receipt(self) -> _Receipt:
+        """Return the archived source node and its provenance."""
+        ...
+
     @property
-    def rows(self) -> Sequence[_CurveRow]: ...
+    def rows(self) -> Sequence[_CurveRow]:
+        """Return the historical event depths in upstream order."""
+        ...
+
     @property
-    def status(self) -> str: ...
-    def write_manifest(self, path: Path) -> str: ...
+    def status(self) -> str:
+        """Return the upstream historical rainfall qualification status."""
+        ...
+
+    def write_manifest(self, path: Path) -> str:
+        """Write the upstream provenance manifest and return its SHA-256."""
+        ...
 
 
 def rainfall_from_curve_result(
     result: HistoricalCurveResult, manifest_path: Path, *, review_reference: str
 ) -> tuple[Rainfall, ...]:
-    """Consume an upstream result, not curves or a new source reader; keep source node distinct."""
+    """Build Kimberley rainfall receipts from an evaluated historical curve.
+
+    Parameters
+    ----------
+    result : HistoricalCurveResult
+        Upstream ARR1987 BoM polynomial result for a requested centroid and
+        archived point node in the same supported geographic CRS. Supply
+        unique 24-hour source ARIs and positive depths in mm, with provider
+        version, source hash and qualification status.
+    manifest_path : pathlib.Path
+        New path where the upstream result writes its provenance manifest.
+    review_reference : str
+        Nonblank evidence identifying the historical rainfall review.
+
+    Returns
+    -------
+    tuple of Rainfall
+        Receipts in upstream row order, carrying the requested centroid and
+        separately sampled node, status and verified manifest SHA-256.
+
+    Raises
+    ------
+    ValueError
+        Invalid source identity, status, coordinates, review reference, event,
+        depth, or manifest digest, or no events.
+    FileExistsError
+        The manifest path already exists.
+    OSError
+        The manifest cannot be written or read.
+
+    Notes
+    -----
+    The sampled coordinates and the requested coordinates use signed southern
+    latitude and positive eastern longitude in degrees. The accepted CRS
+    identifiers are EPSG:4326, EPSG:4283 and EPSG:7844. Reference-only status is
+    preserved and remains ineligible for qualified input screening.
+    """
     request = result.requested
     receipt = result.receipt
     node = receipt.location
@@ -572,7 +694,29 @@ def rainfall_from_curve_result(
 
 
 def screen_events(review: Review, rainfall: Sequence[Rainfall] = ()) -> tuple[Record, ...]:
-    """All six published events, all three held methods, stable event-major order."""
+    """Screen all published Kimberley events for all three held methods.
+
+    Parameters
+    ----------
+    review : Review
+        Full-catchment review without a single-event rainfall receipt.
+    rainfall : sequence of Rainfall, optional
+        Historical 24-hour centroid receipts in mm indexed by original ARI
+        years. The batch ignores receipts when the geometry is held.
+
+    Returns
+    -------
+    tuple of Record
+        Eighteen held records in ascending source ARI order, each with AREA,
+        SLOPE and MAXIMUM in that order. Missing required rainfall is flagged
+        in the corresponding record.
+
+    Raises
+    ------
+    ValueError
+        The review embeds single-event rainfall, or eligible batch rainfall
+        has unsupported or duplicate ARIs.
+    """
     if review.rainfall is not None:
         msg = "Supply batch rainfall separately from the single-event review"
         raise ValueError(msg)
