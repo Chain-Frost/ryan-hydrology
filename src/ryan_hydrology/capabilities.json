@@ -1,0 +1,186 @@
+[
+  {
+    "id": "rainfall.read_bom_ifd_csv",
+    "module": "ryan_hydrology.bom_ifd",
+    "function": "read_bom_ifd_csv",
+    "title": "Extract design rainfall depth from a BoM IFD CSV",
+    "keywords": [
+      "rainfall depth",
+      "rainfall intensity",
+      "BoM IFD",
+      "design rainfall",
+      "annual exceedance probability"
+    ],
+    "inputs": {
+      "path": "Local path to a BoM Design Rainfall System IFD or All Design CSV.",
+      "duration_min": "Exact recorded duration in whole minutes.",
+      "probability_label": "Exact original probability label in the CSV, including its AEP, EY or ARI convention.",
+      "convert_intensity": "Explicitly pass True to depth_mm_at to convert mm/h to interval depth in mm. Defaults to False."
+    },
+    "result": {
+      "depth_mm": "Decimal rainfall depth in millimetres for the selected duration and probability.",
+      "rainfall_unit": "Original source unit, mm or mm/h.",
+      "sha256": "SHA-256 digest of the original CSV bytes.",
+      "raw_bytes": "Original source bytes, retained with available location and issue metadata."
+    },
+    "limits": "Australian BoM 2016-methodology point rainfall exports only. Requires the exact table duration and probability label. The reader performs no interpolation, event-frequency conversion, areal reduction or climate adjustment.",
+    "example": "from decimal import Decimal\nfrom pathlib import Path\nfrom tempfile import TemporaryDirectory\n\nfrom ryan_hydrology.bom_ifd import read_bom_ifd_csv\n\nraw = (\n    b\"IFD Design Rainfall Intensity (mm/h)\\r\\n\"\n    b\"Duration,Duration in min,1% AEP\\r\\n\"\n    b\"30 min,30,37\\r\\n\"\n)\nwith TemporaryDirectory() as directory:\n    path = Path(directory) / \"design.csv\"\n    path.write_bytes(raw)\n    table = read_bom_ifd_csv(path)\n\nevent = table.probability(\"1% AEP\")\ndepth_mm = table.depth_mm_at(30, event, convert_intensity=True)\nassert depth_mm == Decimal(\"18.5\")\nassert table.raw_bytes == raw\nassert table.rainfall_unit == \"mm/h\"",
+    "expected": "18.5 mm rainfall depth from synthetic 37 mm/h intensity over 30 minutes at 1% AEP. The original intensity unit and bytes are retained.",
+    "requires": [],
+    "native": false
+  },
+  {
+    "id": "frequency.aep_from_one_in_x",
+    "module": "ryan_hydrology.frequency",
+    "function": "aep_from_one_in_x",
+    "title": "Convert an annual 1-in-X event to AEP",
+    "keywords": [
+      "annual probability",
+      "annual exceedance probability",
+      "1 in X",
+      "return period",
+      "AEP percent"
+    ],
+    "inputs": {
+      "x": "Finite dimensionless annual 1-in-X denominator of at least 1."
+    },
+    "result": {
+      "aep_percent": "Annual exceedance probability in percent, computed as 100 / X."
+    },
+    "limits": "Use a reciprocal annual probability. For an interval from a partial-duration series, use aep_from_ari with basis='partial'. Preserve the source label and frequency basis.",
+    "example": "from ryan_hydrology.frequency import aep_from_one_in_x, aep_percent_to_fraction\n\naep_percent = aep_from_one_in_x(100)\nassert aep_percent == 1.0\nassert aep_percent_to_fraction(aep_percent) == 0.01",
+    "expected": "An annual 1-in-100 event has AEP 1.0% or 0.01 as a fraction.",
+    "requires": [],
+    "native": false
+  },
+  {
+    "id": "frequency.aep_percent_to_fraction",
+    "module": "ryan_hydrology.frequency",
+    "function": "aep_percent_to_fraction",
+    "title": "Convert AEP percent to a fraction",
+    "keywords": [
+      "annual probability",
+      "annual exceedance probability",
+      "AEP percent",
+      "probability fraction"
+    ],
+    "inputs": {
+      "aep_percent": "Finite annual exceedance probability in percent in [0, 100]. Enter 1 for 1%."
+    },
+    "result": {
+      "aep_fraction": "Dimensionless annual exceedance probability fraction in [0, 1]."
+    },
+    "limits": "This is a unit conversion of an already established annual probability. An extremely small positive percent that underflows to a zero fraction raises ValueError.",
+    "example": "from ryan_hydrology.frequency import aep_percent_to_fraction\n\nassert aep_percent_to_fraction(12.5) == 0.125",
+    "expected": "12.5% annual exceedance probability is 0.125 as a fraction.",
+    "requires": [],
+    "native": false
+  },
+  {
+    "id": "frequency.aep_fraction_to_percent",
+    "module": "ryan_hydrology.frequency",
+    "function": "aep_fraction_to_percent",
+    "title": "Convert an AEP fraction to percent",
+    "keywords": [
+      "annual probability",
+      "annual exceedance probability",
+      "probability fraction",
+      "AEP percent"
+    ],
+    "inputs": {
+      "aep_fraction": "Finite dimensionless annual exceedance probability fraction in [0, 1]. Enter 0.01 for 1%."
+    },
+    "result": {
+      "aep_percent": "Annual exceedance probability expressed in percent in [0, 100]."
+    },
+    "limits": "This is a unit conversion of an already established annual probability. Expected exceedances per year require a separate conversion.",
+    "example": "from ryan_hydrology.frequency import aep_fraction_to_percent\n\nassert aep_fraction_to_percent(0.125) == 12.5",
+    "expected": "An annual exceedance probability fraction of 0.125 is 12.5%.",
+    "requires": [],
+    "native": false
+  },
+  {
+    "id": "frequency.aep_from_ari",
+    "module": "ryan_hydrology.frequency",
+    "function": "aep_from_ari",
+    "title": "Convert an average recurrence interval to AEP",
+    "keywords": [
+      "annual probability",
+      "annual exceedance probability",
+      "average recurrence interval",
+      "ARI",
+      "partial series",
+      "annual maxima"
+    ],
+    "inputs": {
+      "ari_years": "Finite positive source interval in years. The annual basis requires at least 1 year.",
+      "basis": "Required sampling convention. 'partial' models a Poisson rate of 1 / ARI per year. 'annual' uses the reciprocal annual probability."
+    },
+    "result": {
+      "aep_percent": "Probability in percent of one or more exceedances in a year under the declared sampling convention."
+    },
+    "limits": "Confirm the source interval basis before converting. The partial-series calculation assumes a Poisson count model. Keep the original interval, units and convention with the result.",
+    "example": "from ryan_hydrology.frequency import aep_from_ari\n\nassert round(aep_from_ari(2, basis=\"partial\"), 4) == 39.3469\nassert aep_from_ari(2, basis=\"annual\") == 50.0",
+    "expected": "A two-year interval gives approximately 39.3469% AEP under the partial-series convention and 50.0% under the annual convention.",
+    "requires": [],
+    "native": false
+  },
+  {
+    "id": "frequency.aep_from_ey",
+    "module": "ryan_hydrology.frequency",
+    "function": "aep_from_ey",
+    "title": "Convert exceedances per year to AEP",
+    "keywords": [
+      "annual probability",
+      "annual exceedance probability",
+      "exceedances per year",
+      "EY",
+      "Poisson"
+    ],
+    "inputs": {
+      "ey": "Finite positive expected count of exceedances per year. Fractional counts are valid."
+    },
+    "result": {
+      "aep_percent": "Probability, in percent, of at least one exceedance in a year under a Poisson count model."
+    },
+    "limits": "The expected count may exceed 1 event per year. Very high rates can round to 100% AEP. Preserve the original rate.",
+    "example": "from ryan_hydrology.frequency import aep_from_ey\n\nassert round(aep_from_ey(0.5), 4) == 39.3469",
+    "expected": "0.5 expected exceedances per year gives approximately 39.3469% AEP.",
+    "requires": [],
+    "native": false
+  },
+  {
+    "id": "closure.calculate_closure_intervals",
+    "module": "ryan_hydrology.functions.hydrology.closure_intervals",
+    "function": "calculate_closure_intervals",
+    "title": "Calculate road closure duration from sampled threshold exceedance",
+    "keywords": [
+      "road closure",
+      "closure duration",
+      "threshold exceedance",
+      "hydraulic samples",
+      "reopening"
+    ],
+    "inputs": {
+      "times_hours": "Finite strictly increasing observation times in hours, at least one.",
+      "values": "Finite observations of the same length as times_hours, in the same units and datum as threshold where applicable.",
+      "threshold": "Finite closure threshold. Values strictly greater than it are closed. Equality is open.",
+      "max_gap_hours": "Required positive finite maximum supported time gap in hours, or None to allow any valid spacing.",
+      "method": "'linear' (default) interpolates crossings. 'previous' holds the previous sampled state."
+    },
+    "result": {
+      "intervals": "Observed closure periods with start and end times in hours and endpoint censoring flags.",
+      "total_hours": "Cumulative observed closure duration in hours.",
+      "longest_hours": "Longest observed closure duration in hours.",
+      "closure_count": "Number of observed closure intervals.",
+      "first_closure_hours": "First known closure time in hours, or None if absent or censored.",
+      "final_reopening_hours": "Final known reopening time in hours, or None if absent or censored.",
+      "censored": "True when one or more crossings are unknown at the observation bounds."
+    },
+    "limits": "Reported intervals end at the observation bounds. Censored durations are lower bounds. Supply a defensible maximum gap to reject missing observations, and select the trafficability threshold and interpolation method for the application.",
+    "example": "from ryan_hydrology.functions.hydrology.closure_intervals import calculate_closure_intervals\n\nresult = calculate_closure_intervals(\n    [0.0, 1.0, 2.0], [0.0, 2.0, 0.0], 1.0, max_gap_hours=1.0\n)\nassert result.first_closure_hours == 0.5\nassert result.final_reopening_hours == 1.5\nassert result.total_hours == 1.0\nassert result.closure_count == 1\nassert result.censored is False",
+    "expected": "One observed closure from 0.5 h to 1.5 h for a total of 1.0 h, with both crossing times observed or interpolated.",
+    "requires": [],
+    "native": false
+  }
+]
