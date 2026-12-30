@@ -105,3 +105,21 @@ def test_overflow_safe_crossing() -> None:
     result = calculate_closure_intervals([0, 2], [-1e308, 1e308], 0, max_gap_hours=2)
     assert result.first_closure_hours == 1
     assert result.total_hours == 1
+
+
+def test_collinear_samples_preserve_linear_crossing_duration() -> None:
+    # A triangular depth record rises at 1 m/h and falls at 2 m/h.
+    # At a depth threshold of 1 m, crossings are 1 h and 4 h.
+    coarse = calculate_closure_intervals([0, 3, 4], [0, 3, 1], 1, max_gap_hours=3)
+    refined = calculate_closure_intervals([0, 2, 3, 3.25, 4], [0, 2, 3, 2.5, 1], 1, max_gap_hours=3)
+    for result in (coarse, refined):
+        assert result.closure_count == 1
+        assert result.first_closure_hours == 1
+        assert result.final_reopening_hours == 4
+        assert result.total_hours == 3
+        assert not result.censored
+
+    previous = calculate_closure_intervals([0, 2, 3, 3.25, 4], [0, 2, 3, 2.5, 1], 1, max_gap_hours=3, method="previous")
+    assert previous.first_closure_hours == 2
+    assert previous.final_reopening_hours == 4
+    assert previous.total_hours == 2
