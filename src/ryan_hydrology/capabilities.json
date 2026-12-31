@@ -273,6 +273,98 @@
     "requires": [
       "ryan-hydrology[rainfall]"
     ],
-    "native": false
+    "native": false,
+    "qualification": {
+      "numerical_regression": {
+        "status": "supported",
+        "scope": "Synthetic gross and excess CSV exports retain rainfall amounts, file digest and exact column-to-event provenance.",
+        "references": [
+          "https://github.com/Chain-Frost/ryan-hydrology/blob/99a81afe609c8a5860a74cea8a43f2a40e509cf9/tests/functions/hydrology/test_nested_storms.py",
+          "https://github.com/Chain-Frost/ryan-tools/blob/94adc76fa1f62280e968d175aff386b0f7576cdf/tests/test_workflow_exchanges.py#L18-L33"
+        ]
+      }
+    }
+  },
+  {
+    "id": "rainfall.generate_nested_storm",
+    "module": "ryan_hydrology.functions.hydrology.nested_storms",
+    "function": "generate_storm",
+    "title": "Generate a nested design storm with ARF, climate and preburst adjustments",
+    "keywords": [
+      "generate nested storm with ARF climate change preburst",
+      "adjusted design storm",
+      "nested hyetograph",
+      "areal reduction factor",
+      "rainfall excess",
+      "preburst losses"
+    ],
+    "inputs": {
+      "curve": "RainfallCurve for one exact probability label and climate scenario. Each anchor has duration in minutes, point rainfall depth in mm, a dimensionless ARF in [0, 1] and a positive dimensionless rainfall factor.",
+      "duration_min, timestep_min": "Whole minutes. The target must match a source anchor, must divide evenly into timesteps and the timestep must be at least the first anchor duration.",
+      "loading": "FL, ML or BL for synthetic front-, middle- or back-loaded increments.",
+      "losses": "Optional EventLosses with an explicit burst, storm_reduce or complete preburst convention. Initial loss is in mm and continuing loss in mm/h.",
+      "arf_override": "Optional replacement ARF applied at all used anchors."
+    },
+    "result": {
+      "gross_mm, excess_mm": "Gross and optional excess rainfall depth per interval in mm.",
+      "burst_total_mm, preburst_mm": "Burst total and preburst depth in mm, with a separate prefix interval count.",
+      "depth_checks": "Target and maximum rolling depths in mm at eligible source durations.",
+      "applied_losses": "Adopted loss parameters and source/factor provenance in the StormResult."
+    },
+    "limits": "Use point depths before ARF and rainfall factor 1 for climate-adjusted source depths. Supply applicable factors and loss basis. Synthetic nested ordering supplies no ARR ensemble temporal pattern or native loss-accounting evidence.",
+    "example": "from math import isclose\n\nfrom ryan_hydrology.functions.hydrology.nested_storms import (\n    DepthAnchor,\n    EventLosses,\n    RainfallCurve,\n    generate_storm,\n)\nfrom ryan_hydrology.functions.hydrology.rainfall_loss_screening import LossSpec\n\ncurve = RainfallCurve(\n    \"1%\", \"synthetic\", (DepthAnchor(1, 4, 0.5, 1.5), DepthAnchor(4, 8, 0.75, 1.25)),\n    original_unit=\"mm\", climate_input_adjusted=False,\n)\nlosses = EventLosses(\n    LossSpec(2, continuing_loss_mm_per_hour=0), \"complete\",\n    preburst_increments_mm=(0.5, 0.5), preburst_source=\"synthetic prefix\",\n)\nstorm = generate_storm(curve, 4, timestep_min=1, loading=\"FL\", losses=losses)\nassert storm.gross_mm == (0.5, 0.5, 3.0, 1.5, 1.5, 1.5)\nassert storm.preburst_mm == 1.0\nassert isclose(storm.burst_total_mm, 7.5)\nassert storm.excess_mm == (0.0, 0.0, 2.0, 1.5, 1.5, 1.5)\nassert isclose(sum(storm.excess_mm), 6.5)\nprint(\"7.5 mm adjusted burst, 1.0 mm preburst, 6.5 mm excess.\")\n",
+    "expected": "7.5 mm adjusted burst, 1.0 mm preburst, 6.5 mm excess after 2.0 mm initial loss and zero continuing loss.",
+    "requires": [
+      "ryan-hydrology[rainfall]"
+    ],
+    "native": false,
+    "qualification": {
+      "numerical_regression": {
+        "status": "supported",
+        "scope": "Synthetic benchmark covers anchor factors and overrides, adjusted depth, explicit preburst and initial and continuing loss. Also checks insufficient duration coverage and decreasing adjusted depth.",
+        "references": [
+          "https://github.com/Chain-Frost/ryan-hydrology/blob/99a81afe609c8a5860a74cea8a43f2a40e509cf9/tests/functions/hydrology/test_nested_storms.py"
+        ]
+      }
+    }
+  },
+  {
+    "id": "rainfall.check_adjustments",
+    "module": "ryan_hydrology.functions.hydrology.rainfall_inputs",
+    "function": "check_adjustments",
+    "title": "Check rainfall adjustment applicability and reject duplicate ARF or climate adjustment",
+    "keywords": [
+      "check rainfall adjustment applicability duplicate ARF climate adjustment",
+      "storm applicability",
+      "double counting",
+      "climate basis",
+      "areal rainfall",
+      "catchment mean point depth"
+    ],
+    "inputs": {
+      "context": "IFDContext with declared product and versions, original rainfall unit, climate basis and adjustment state, spatial basis and Location with geometry identity when required.",
+      "apply_climate, apply_arf": "Flags for the proposed downstream climate adjustment and areal reduction factor."
+    },
+    "result": {
+      "validation": "Returns None when these checks pass. Raises ValueError for a proposed duplicate adjustment or a proposed adjustment of ARR1987 input.",
+      "diagnostics": "Duplicate climate adjustment, Duplicate ARF adjustment, or Do not modify legacy method inputs."
+    },
+    "limits": "A polygon mean of point depths may still need an ARF. A declared ARF-adjusted depth must not be reduced again. This gate uses the declared input state. Verify the source and method-specific eligibility before applying factors.",
+    "example": "from dataclasses import replace\n\nfrom ryan_hydrology.functions.hydrology.rainfall_inputs import (\n    IFDContext,\n    Location,\n    check_adjustments,\n)\n\ncatchment = Location(-30, 120, \"EPSG:4283\", \"catchment\", geometry_sha256=\"a\" * 64)\ncontext = IFDContext(\n    \"ARR_current\", \"synthetic\", \"2026\", \"synthetic\", \"mm\",\n    \"2050 SSP2\", True, \"catchment_mean_point_depth\", catchment,\n)\nassert check_adjustments(context, apply_climate=False, apply_arf=True) is None\nfor proposed, climate, arf, expected in (\n    (context, True, False, \"Duplicate climate adjustment\"),\n    (replace(context, spatial_basis=\"arf_adjusted\"), False, True, \"Duplicate ARF adjustment\"),\n):\n    try:\n        check_adjustments(proposed, apply_climate=climate, apply_arf=arf)\n    except ValueError as error:\n        assert str(error) == expected\n        print(expected)\n    else:\n        raise AssertionError(expected)\n",
+    "expected": "The ARF passes this gate for the catchment mean of point depths. The same case rejects duplicate climate adjustment and separately rejects duplicate ARF on an already ARF-adjusted input.",
+    "requires": [
+      "ryan-hydrology[rainfall]"
+    ],
+    "native": false,
+    "qualification": {
+      "source_reference": {
+        "status": "supported",
+        "scope": "Documented input product and adjustment-state rules. Synthetic tests check duplicate climate and ARF rejection and distinguish an average of point depths from an ARF-adjusted depth.",
+        "references": [
+          "https://github.com/Chain-Frost/ryan-hydrology/blob/99a81afe609c8a5860a74cea8a43f2a40e509cf9/src/ryan_hydrology/functions/hydrology/rainfall_inputs/qualification.py#L236-L334",
+          "https://github.com/Chain-Frost/ryan-hydrology/blob/99a81afe609c8a5860a74cea8a43f2a40e509cf9/tests/functions/hydrology/rainfall_inputs/test_qualification.py#L198-L213"
+        ]
+      }
+    }
   }
 ]
