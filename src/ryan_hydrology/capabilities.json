@@ -27,7 +27,23 @@
     "example": "from decimal import Decimal\nfrom pathlib import Path\nfrom tempfile import TemporaryDirectory\n\nfrom ryan_hydrology.bom_ifd import read_bom_ifd_csv\n\nraw = (\n    b\"IFD Design Rainfall Intensity (mm/h)\\r\\n\"\n    b\"Duration,Duration in min,1% AEP\\r\\n\"\n    b\"30 min,30,37\\r\\n\"\n)\nwith TemporaryDirectory() as directory:\n    path = Path(directory) / \"design.csv\"\n    path.write_bytes(raw)\n    table = read_bom_ifd_csv(path)\n\nevent = table.probability(\"1% AEP\")\ndepth_mm = table.depth_mm_at(30, event, convert_intensity=True)\nassert depth_mm == Decimal(\"18.5\")\nassert table.raw_bytes == raw\nassert table.rainfall_unit == \"mm/h\"",
     "expected": "18.5 mm rainfall depth from synthetic 37 mm/h intensity over 30 minutes at 1% AEP. The original intensity unit and bytes are retained.",
     "requires": [],
-    "native": false
+    "native": false,
+    "qualification": {
+      "source_reference": {
+        "status": "supported",
+        "scope": "BoM intensity and depth conventions. Exact event labels and duration keys are retained.",
+        "references": [
+          "https://github.com/Chain-Frost/ryan-hydrology/blob/c471243972f737f0d245310f7944538b44400b26/docs/rainfall-closure-evidence.md#bom-source-intensity-and-burst-losses"
+        ]
+      },
+      "numerical_regression": {
+        "status": "supported",
+        "scope": "Synthetic IFD CSV labels, duration matching, source bytes and explicit intensity conversion.",
+        "references": [
+          "https://github.com/Chain-Frost/ryan-hydrology/blob/c471243972f737f0d245310f7944538b44400b26/tests/test_bom_ifd.py"
+        ]
+      }
+    }
   },
   {
     "id": "frequency.aep_from_one_in_x",
@@ -51,7 +67,23 @@
     "example": "from ryan_hydrology.frequency import aep_from_one_in_x, aep_percent_to_fraction\n\naep_percent = aep_from_one_in_x(100)\nassert aep_percent == 1.0\nassert aep_percent_to_fraction(aep_percent) == 0.01",
     "expected": "An annual 1-in-100 event has AEP 1.0% or 0.01 as a fraction.",
     "requires": [],
-    "native": false
+    "native": false,
+    "qualification": {
+      "source_reference": {
+        "status": "supported",
+        "scope": "BoM Design Rainfalls probability terminology as recorded by the package. Annual reciprocals and partial-duration Poisson event counts have different meanings.",
+        "references": [
+          "https://github.com/Chain-Frost/ryan-hydrology/blob/c471243972f737f0d245310f7944538b44400b26/src/ryan_hydrology/functions/hydrology/event_frequency.py"
+        ]
+      },
+      "numerical_regression": {
+        "status": "supported",
+        "scope": "Annual reciprocal probabilities for denominators from 2 through 100.",
+        "references": [
+          "https://github.com/Chain-Frost/ryan-hydrology/blob/c471243972f737f0d245310f7944538b44400b26/tests/functions/hydrology/test_event_frequency.py"
+        ]
+      }
+    }
   },
   {
     "id": "frequency.aep_percent_to_fraction",
@@ -74,7 +106,23 @@
     "example": "from ryan_hydrology.frequency import aep_percent_to_fraction\n\nassert aep_percent_to_fraction(12.5) == 0.125",
     "expected": "12.5% annual exceedance probability is 0.125 as a fraction.",
     "requires": [],
-    "native": false
+    "native": false,
+    "qualification": {
+      "source_reference": {
+        "status": "supported",
+        "scope": "BoM Design Rainfalls probability terminology as recorded by the package. Annual reciprocals and partial-duration Poisson event counts have different meanings.",
+        "references": [
+          "https://github.com/Chain-Frost/ryan-hydrology/blob/c471243972f737f0d245310f7944538b44400b26/src/ryan_hydrology/functions/hydrology/event_frequency.py"
+        ]
+      },
+      "numerical_regression": {
+        "status": "supported",
+        "scope": "Explicit percentage and fraction scales, endpoints and invalid values.",
+        "references": [
+          "https://github.com/Chain-Frost/ryan-hydrology/blob/c471243972f737f0d245310f7944538b44400b26/tests/functions/hydrology/test_event_frequency.py"
+        ]
+      }
+    }
   },
   {
     "id": "frequency.aep_fraction_to_percent",
@@ -97,7 +145,23 @@
     "example": "from ryan_hydrology.frequency import aep_fraction_to_percent\n\nassert aep_fraction_to_percent(0.125) == 12.5",
     "expected": "An annual exceedance probability fraction of 0.125 is 12.5%.",
     "requires": [],
-    "native": false
+    "native": false,
+    "qualification": {
+      "source_reference": {
+        "status": "supported",
+        "scope": "BoM Design Rainfalls probability terminology as recorded by the package. Annual reciprocals and partial-duration Poisson event counts have different meanings.",
+        "references": [
+          "https://github.com/Chain-Frost/ryan-hydrology/blob/c471243972f737f0d245310f7944538b44400b26/src/ryan_hydrology/functions/hydrology/event_frequency.py"
+        ]
+      },
+      "numerical_regression": {
+        "status": "supported",
+        "scope": "Explicit percentage and fraction scales, endpoints and invalid values.",
+        "references": [
+          "https://github.com/Chain-Frost/ryan-hydrology/blob/c471243972f737f0d245310f7944538b44400b26/tests/functions/hydrology/test_event_frequency.py"
+        ]
+      }
+    }
   },
   {
     "id": "frequency.aep_from_ari",
@@ -123,7 +187,23 @@
     "example": "from ryan_hydrology.frequency import aep_from_ari\n\nassert round(aep_from_ari(2, basis=\"partial\"), 4) == 39.3469\nassert aep_from_ari(2, basis=\"annual\") == 50.0",
     "expected": "A two-year interval gives approximately 39.3469% AEP under the partial-series convention and 50.0% under the annual convention.",
     "requires": [],
-    "native": false
+    "native": false,
+    "qualification": {
+      "source_reference": {
+        "status": "supported",
+        "scope": "BoM Design Rainfalls probability terminology as recorded by the package. Annual reciprocals and partial-duration Poisson event counts have different meanings.",
+        "references": [
+          "https://github.com/Chain-Frost/ryan-hydrology/blob/c471243972f737f0d245310f7944538b44400b26/src/ryan_hydrology/functions/hydrology/event_frequency.py"
+        ]
+      },
+      "numerical_regression": {
+        "status": "supported",
+        "scope": "Annual denominators and partial-series conversion against rounded BoM probabilities.",
+        "references": [
+          "https://github.com/Chain-Frost/ryan-hydrology/blob/c471243972f737f0d245310f7944538b44400b26/tests/functions/hydrology/test_event_frequency.py"
+        ]
+      }
+    }
   },
   {
     "id": "frequency.aep_from_ey",
@@ -147,7 +227,23 @@
     "example": "from ryan_hydrology.frequency import aep_from_ey\n\nassert round(aep_from_ey(0.5), 4) == 39.3469",
     "expected": "0.5 expected exceedances per year gives approximately 39.3469% AEP.",
     "requires": [],
-    "native": false
+    "native": false,
+    "qualification": {
+      "source_reference": {
+        "status": "supported",
+        "scope": "BoM Design Rainfalls probability terminology as recorded by the package. Annual reciprocals and partial-duration Poisson event counts have different meanings.",
+        "references": [
+          "https://github.com/Chain-Frost/ryan-hydrology/blob/c471243972f737f0d245310f7944538b44400b26/src/ryan_hydrology/functions/hydrology/event_frequency.py"
+        ]
+      },
+      "numerical_regression": {
+        "status": "supported",
+        "scope": "Poisson conversion for event rates 2, 0.5 and 0.2 per year against rounded BoM probabilities.",
+        "references": [
+          "https://github.com/Chain-Frost/ryan-hydrology/blob/c471243972f737f0d245310f7944538b44400b26/tests/functions/hydrology/test_event_frequency.py"
+        ]
+      }
+    }
   },
   {
     "id": "closure.calculate_closure_intervals",
@@ -181,7 +277,23 @@
     "example": "from ryan_hydrology.functions.hydrology.closure_intervals import calculate_closure_intervals\n\nresult = calculate_closure_intervals(\n    [0.0, 1.0, 2.0], [0.0, 2.0, 0.0], 1.0, max_gap_hours=1.0\n)\nassert result.first_closure_hours == 0.5\nassert result.final_reopening_hours == 1.5\nassert result.total_hours == 1.0\nassert result.closure_count == 1\nassert result.censored is False",
     "expected": "One observed closure from 0.5 h to 1.5 h for a total of 1.0 h, with both crossing times observed or interpolated.",
     "requires": [],
-    "native": false
+    "native": false,
+    "qualification": {
+      "source_reference": {
+        "status": "supported",
+        "scope": "Event basis, closure duration and interpretation of integrated hours per year.",
+        "references": [
+          "https://github.com/Chain-Frost/ryan-hydrology/blob/c471243972f737f0d245310f7944538b44400b26/docs/rainfall-closure-evidence.md#event-basis-and-closure-duration"
+        ]
+      },
+      "numerical_regression": {
+        "status": "supported",
+        "scope": "Synthetic irregular samples with linear threshold crossing interpolation, duration totals and censoring.",
+        "references": [
+          "https://github.com/Chain-Frost/ryan-hydrology/blob/c471243972f737f0d245310f7944538b44400b26/tests/functions/hydrology/test_closure_intervals.py"
+        ]
+      }
+    }
   },
   {
     "id": "rainfall.rainfall_excess_increments",
@@ -208,7 +320,23 @@
     "example": "from ryan_hydrology.functions.hydrology.rainfall_loss_screening import (\n    LossSpec,\n    rainfall_excess_increments,\n)\n\nsteps = [(2.0, 30.0), (4.0, 30.0)]\nlosses = LossSpec(initial_loss_mm=4.0, continuing_loss_mm_per_hour=2.0)\nassert rainfall_excess_increments(steps, losses) == (0.0, 1.5)",
     "expected": "The two 30-minute bins have 0.0 mm and 1.5 mm excess, respectively, with the default fractional continuing-loss timing.",
     "requires": [],
-    "native": false
+    "native": false,
+    "qualification": {
+      "source_reference": {
+        "status": "supported",
+        "scope": "Initial and continuing losses applied to supplied rainfall increments. No site-specific loss selection.",
+        "references": [
+          "https://github.com/Chain-Frost/ryan-hydrology/blob/c471243972f737f0d245310f7944538b44400b26/docs/rainfall-closure-evidence.md#bom-source-intensity-and-burst-losses"
+        ]
+      },
+      "numerical_regression": {
+        "status": "supported",
+        "scope": "Fractional exhaustion of initial loss, explicit interval subdivision and dry gaps.",
+        "references": [
+          "https://github.com/Chain-Frost/ryan-hydrology/blob/c471243972f737f0d245310f7944538b44400b26/tests/test_rainfall_excess_increments.py"
+        ]
+      }
+    }
   },
   {
     "id": "closure.annualise_closure",
@@ -240,7 +368,23 @@
     "example": "from math import isclose\n\nfrom ryan_hydrology.functions.hydrology.aatoc import FrequencyDuration, annualise_closure\n\nresult = annualise_closure(\n    [FrequencyDuration(0.2, 8, \"synthetic rare\"), FrequencyDuration(0.6, 4, \"synthetic frequent\")],\n    basis=\"annual_maximum_aep\",\n    rare_tail_hours=10,\n    frequent_zero_cutoff=1,\n    method_provenance=\"Synthetic linear closure curve\",\n)\nassert result.complete\nassert isclose(result.integrated_hours_per_year, 5.0)\nassert result.integration_units == \"fractional AEP\"",
     "expected": "The linearly decreasing annual-maximum closure curve integrates to 5.0 h/year with both tails covered.",
     "requires": [],
-    "native": false
+    "native": false,
+    "qualification": {
+      "source_reference": {
+        "status": "supported",
+        "scope": "Event basis, closure duration and interpretation of integrated hours per year.",
+        "references": [
+          "https://github.com/Chain-Frost/ryan-hydrology/blob/c471243972f737f0d245310f7944538b44400b26/docs/rainfall-closure-evidence.md#event-basis-and-closure-duration"
+        ]
+      },
+      "numerical_regression": {
+        "status": "supported",
+        "scope": "Synthetic annual-maximum curve D(p) = 10(1-p) integrates to 5 hours per year with explicit tails.",
+        "references": [
+          "https://github.com/Chain-Frost/ryan-hydrology/blob/c471243972f737f0d245310f7944538b44400b26/tests/functions/hydrology/test_aatoc.py"
+        ]
+      }
+    }
   },
   {
     "id": "rainfall.write_tuflow_bundle",
@@ -281,6 +425,13 @@
         "references": [
           "https://github.com/Chain-Frost/ryan-hydrology/blob/99a81afe609c8a5860a74cea8a43f2a40e509cf9/tests/functions/hydrology/test_nested_storms.py",
           "https://github.com/Chain-Frost/ryan-tools/blob/94adc76fa1f62280e968d175aff386b0f7576cdf/tests/test_workflow_exchanges.py#L18-L33"
+        ]
+      },
+      "source_reference": {
+        "status": "supported",
+        "scope": "Manifest structure, rainfall provenance and file references for nested storm bundles. No TUFLOW solver run.",
+        "references": [
+          "https://github.com/Chain-Frost/ryan-hydrology/blob/c471243972f737f0d245310f7944538b44400b26/docs/nested-storm-provenance.md"
         ]
       }
     }
@@ -363,6 +514,13 @@
         "references": [
           "https://github.com/Chain-Frost/ryan-hydrology/blob/99a81afe609c8a5860a74cea8a43f2a40e509cf9/src/ryan_hydrology/functions/hydrology/rainfall_inputs/qualification.py#L236-L334",
           "https://github.com/Chain-Frost/ryan-hydrology/blob/99a81afe609c8a5860a74cea8a43f2a40e509cf9/tests/functions/hydrology/rainfall_inputs/test_qualification.py#L198-L213"
+        ]
+      },
+      "numerical_regression": {
+        "status": "supported",
+        "scope": "Input-state tests for duplicate climate and areal adjustments, including catchment means. No factor calibration.",
+        "references": [
+          "https://github.com/Chain-Frost/ryan-hydrology/blob/c471243972f737f0d245310f7944538b44400b26/tests/functions/hydrology/rainfall_inputs/test_qualification.py"
         ]
       }
     }
