@@ -429,8 +429,9 @@
       },
       "source_reference": {
         "status": "supported",
-        "scope": "Manifest structure, rainfall provenance and file references for nested storm bundles. No TUFLOW solver run.",
+        "scope": "Workbook-derived synthetic nested duration-depth calculation and documented preburst/loss options, plus the manifest contract for rainfall in mm per interval and time in hours. The example uses supplied factors. Native TUFLOW loss-accounting acceptance is separate.",
         "references": [
+          "https://github.com/Chain-Frost/ryan-tools/blob/f73f4d45d90669a184ab48993fcc31d5724ad3d5/docs/work/2026-12-07-nested-storm-batch.md#api-and-adjustments",
           "https://github.com/Chain-Frost/ryan-hydrology/blob/c471243972f737f0d245310f7944538b44400b26/docs/nested-storm-provenance.md"
         ]
       }
@@ -470,6 +471,15 @@
     ],
     "native": false,
     "qualification": {
+      "source_reference": {
+        "status": "supported",
+        "scope": "Krey Price / Surface Water Solutions v2 workbook for piecewise-linear depth-duration interpolation and synthetic FL/ML/BL ordering. The implementation documents differences at the 30-hour transition and in initial-loss tracking. Caller-supplied ARF and climate factors are dimensionless, preburst and initial loss are in mm, and continuing loss is in mm/h. This source does not establish ARR ensemble probability equivalence or native loss parity.",
+        "references": [
+          "https://github.com/Chain-Frost/excel-resources/blob/6cb86e7c4bece209099891ab7004d074bd02598b/workbooks/TUFLOW/TUFLOW%20Nested%20Frequency%20Storms%20v2.xlsx",
+          "https://github.com/Chain-Frost/ryan-tools/blob/f73f4d45d90669a184ab48993fcc31d5724ad3d5/docs/work/2026-12-07-nested-storm-batch.md#outcome-and-scope",
+          "https://github.com/Chain-Frost/ryan-tools/blob/f73f4d45d90669a184ab48993fcc31d5724ad3d5/docs/work/2026-12-07-nested-storm-batch.md#api-and-adjustments"
+        ]
+      },
       "numerical_regression": {
         "status": "supported",
         "scope": "Synthetic benchmark covers anchor factors and overrides, adjusted depth, explicit preburst and initial and continuing loss. Also checks insufficient duration coverage and decreasing adjusted depth.",
@@ -517,10 +527,17 @@
         ]
       },
       "numerical_regression": {
-        "status": "supported",
-        "scope": "Input-state tests for duplicate climate and areal adjustments, including catchment means. No factor calibration.",
+        "status": "not_applicable",
+        "scope": "This input-state gate checks adjustment flags and declared spatial and climate state. It returns None or raises ValueError without computing ARF, climate factors or rainfall depths.",
         "references": [
-          "https://github.com/Chain-Frost/ryan-hydrology/blob/c471243972f737f0d245310f7944538b44400b26/tests/functions/hydrology/rainfall_inputs/test_qualification.py"
+          "https://github.com/Chain-Frost/ryan-hydrology/blob/99a81afe609c8a5860a74cea8a43f2a40e509cf9/src/ryan_hydrology/functions/hydrology/rainfall_inputs/qualification.py#L236-L334"
+        ]
+      },
+      "native_comparison": {
+        "status": "not_applicable",
+        "scope": "The gate validates caller-declared input state before generation. This utility has no hydraulic model output to compare with a solver.",
+        "references": [
+          "https://github.com/Chain-Frost/ryan-hydrology/blob/99a81afe609c8a5860a74cea8a43f2a40e509cf9/src/ryan_hydrology/functions/hydrology/rainfall_inputs/qualification.py#L236-L334"
         ]
       }
     }
